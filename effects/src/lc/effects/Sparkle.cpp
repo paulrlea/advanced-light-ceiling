@@ -1,0 +1,103 @@
+#include "Sparkle.h"
+
+namespace lc {
+
+namespace {
+// Treble below this (display level, 0-1) spawns nothing, so residual noise stays dark.
+constexpr float kTrebleGate = 0.05f;
+}  // namespace
+
+Sparkle::Sparkle()
+    : Effect(params_, kCount),
+      params_{
+          makeParam("rate_per_s", "Sparkles per second when the treble is at full level", 0, 200, 40),
+          makeParam("burst", "Extra sparkles thrown in on each hit", 0, 40, 10, 1),
+          makeParam("fade_s", "How long each sparkle takes to fade out", 0.05f, 3, 0.4f),
+          makeParam("size_cm", "Radius of each sparkle", 1, 40, 6),
+          makeParam("hue", "Sparkle colour (0-1 around the colour wheel); each one varies slightly", 0, 1, 0.6f),
+      } {
+  for (Spark& s : sparks_) s.active = false;
+}
+
+void Sparkle::begin(const Layout& layout) {
+  (void)layout;
+  for (Spark& s : sparks_) s.active = false;
+  pending_ = 0;
+}
+
+float Sparkle::random01() {
+  // xorshift32: deterministic and identical on every platform
+  rng_ ^= rng_ << 13;
+  rng_ ^= rng_ >> 17;
+  rng_ ^= rng_ << 5;
+  return (rng_ >> 8) / 16777216.0f;
+}
+
+void Sparkle::spawn(const Layout& layout, double now, float strength) {
+  if (layout.size() == 0) return;
+  Spark* slot = &sparks_[0];
+  for (Spark& s : sparks_) {
+    if (!s.active) {
+      slot = &s;
+      break;
+    }
+    if (s.born < slot->born) slot = &s;  // all busy: replace the oldest
+  }
+  // Centre each sparkle on a real LED so it is visible even on widely spaced strips.
+  size_t led = static_cast<size_t>(random01() * layout.size());
+  if (led >= layout.size()) led = layout.size() - 1;
+  slot->x = layout[led].x;
+  slot->y = layout[led].y;
+  slot->born = now;
+  slot->strength = clamp01(strength);
+  slot->hue = p(kHue) + 0.08f * (random01() - 0.5f);
+  slot->active = true;
+}
+
+void Sparkle::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
+                     const RenderContext& ctx, Rgb* out) {
+  (void)audio;
+
+  // Steady stream from treble energy, scaled by dtS so the rate doesn't depend on frame rate.
+  const float treble = clamp01((features.treble - kTrebleGate) / (1.0f - kTrebleGate));
+  pending_ += p(kRate) * treble * ctx.dtS;
+  int budget = kMaxSparks;  // don't loop forever after a long frame
+  while (pending_ >= 1.0f && budget-- > 0) {
+    pending_ -= 1.0f;
+    spawn(layout, ctx.timeS, 0.5f + 0.5f * random01());
+  }
+  if (pending_ > 1.0f) pending_ = 0;
+
+  if (features.onset) {
+    const int n = static_cast<int>(p(kBurst) * (0.5f + 0.5f * features.onsetStrength) + 0.5f);
+    for (int k = 0; k < n; k++) spawn(layout, ctx.timeS, 1.0f);
+  }
+
+  for (size_t i = 0; i < layout.size(); i++) out[i] = Rgb{0, 0, 0};
+
+  const float fade = p(kFade);
+  const float radius = p(kSize);
+  const float r2 = radius * radius;
+  for (Spark& s : sparks_) {
+    if (!s.active) continue;
+    const float t = static_cast<float>(ctx.timeS - s.born) / fade;
+    if (t >= 1.0f) {
+      s.active = false;
+      continue;
+    }
+    // Squared fade looks even to the eye and reaches exactly zero at fade_s.
+    const float env = s.strength * (1.0f - t) * (1.0f - t);
+    const Rgb color = hsv(s.hue, 0.35f, 1.0f);
+    for (size_t i = 0; i < layout.size(); i++) {
+      const float dx = layout[i].x - s.x;
+      if (dx > radius || dx < -radius) continue;
+      const float dy = layout[i].y - s.y;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 > r2) continue;
+      const float w = 1.0f - d2 / r2;  // 1 at the centre LED, 0 at the rim
+      out[i] += color * (env * w * w);
+    }
+  }
+}
+
+}  // namespace lc

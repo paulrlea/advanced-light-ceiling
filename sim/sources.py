@@ -1,4 +1,4 @@
-"""Band-level sources for the simulator: synthetic music, the live Teensy, or a recording.
+"""Band-level sources for the simulator: synthetic music, silence, the live Teensy, PC audio, or a recording.
 
 Every source returns (left, right, agc_ref_db) with 32 float32 bands in 0-1, the same
 values the Visualizer sketch sends in its BND1 frames.
@@ -46,6 +46,19 @@ class SyntheticSource:
         noise = self._rng.normal(0, 0.03, (2, NUM_BANDS))
         return (np.clip(left + noise[0], 0, 1).astype(np.float32),
                 np.clip(right + noise[1], 0, 1).astype(np.float32), -20.0)
+
+    def close(self):
+        pass
+
+
+class SilenceSource:
+    """All bands at zero: what the Teensy and PC sources send when nothing is playing."""
+
+    name = "Silence"
+
+    def frame(self, t):
+        zeros = np.zeros(NUM_BANDS, np.float32)
+        return zeros, zeros, -40.0
 
     def close(self):
         pass

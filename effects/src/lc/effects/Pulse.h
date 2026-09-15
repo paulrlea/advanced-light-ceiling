@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "../Effect.h"
 
 namespace lc {

@@ -6,7 +6,7 @@ namespace lc {
 
 // Musical features derived from the band levels, computed once per frame by
 // AudioAnalyzer so every effect sees the same values on the Teensy and in the simulator.
-// All levels are 0-1 on the same scale as AudioFrame bands.
+// All levels are 0-1 on the same scale as AudioFrame bands; in true silence everything is 0.
 struct AudioFeatures {
   float level = 0;   // mean of all bands, both channels
   float bass = 0;    // mean of bands starting below 250 Hz
@@ -32,7 +32,7 @@ struct AudioFeatures {
   float secondsSinceBassHit = 1e6f;
 };
 
-// Band ranges follow the Visualizer sketch's 32-band layout (40 Hz - 16 kHz); for other
+// Band ranges follow the Visualizer sketch's 32-band layout (edges 43 Hz - 16 kHz); for other
 // band counts they fall back to splitting the bands into thirds.
 class AudioAnalyzer {
  public:

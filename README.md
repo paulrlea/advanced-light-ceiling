@@ -14,6 +14,7 @@ Visualizer/     main sketch: 32 log bands, noise gate, smoothing, AGC, normaliza
 effects/        portable C++17 LED layout + effects library (Arduino library layout),
                 shared by future Teensy LED firmware and the simulator
   EFFECTS_GUIDE.md  how to write an effect (start here to design effects)
+  examples/CompileCheck/  sketch for the Teensy compile check (and on-board effect timing)
 sim/
   simulator.py  LED ceiling simulator: layouts, diffuser model, effects, power/timing numbers
   native.py     builds effects/ into a DLL with g++ and wraps its C API (hot reload)
@@ -22,9 +23,10 @@ sim/
   sources.py    band sources: synthetic music, live Teensy, PC audio loopback, recordings
   dsp.py        numpy port of the Visualizer band processing (for the PC audio source)
   presets.py    effect presets
-  presets/      saved effect presets (JSON)
+  presets/      saved effect presets (JSON; created on first save)
+  effect_check.py  headless effect test: silence, music, fade-out, frame rates, render time
   layout.py     layout JSON loading and derived numbers
-  layouts/      one JSON file per room design
+  layouts/      one JSON file per room design (two examples plus your own saved layouts)
 tools/
   spectrum.py   measurement tool (raw capture + numpy analysis, ADC_Check live plots)
   visualizer.py live bar display + keyboard tuning for the Visualizer sketch (pyqtgraph)
@@ -256,14 +258,26 @@ build for the Teensy and for the simulator's DLL.
 | Bass ripple | `bassRise` above its threshold launches expanding rings; `mid` sets a dim wash |
 | Pulse | Template effect: brightness follows loudness, flashes on onsets, color follows bass vs. treble, optional edge fade |
 | Wiring test | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
+| Sparkle | Random twinkles on LEDs: treble sets a steady spawn rate, onsets add bursts, each fades out over `fade_s` |
 
-**Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on.
-Nothing on the Teensy uses it yet (LED output firmware is a next step).
-Compile a sketch against it with:
+**Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on
+(verified 2026-09-15). Nothing on the Teensy uses it yet (LED output firmware is a next step).
+Run from the repo root:
 
 ```powershell
-arduino-cli compile --fqbn teensy:avr:teensy41 --library effects <sketch folder>
+arduino-cli compile --fqbn teensy:avr:teensy41 --library effects --warnings all effects/examples/CompileCheck
 ```
+
+It should end with the Teensy memory usage and no warnings. If flashed, the sketch also prints each
+effect's time per frame on the board (replaces the Visualizer until reflashed; not yet run on hardware).
+
+**Headless effect test:** `python sim/effect_check.py <effect name>` (`--list`, `--layout`,
+`--set name=value`). It builds the DLL and renders the effect without a window:
+- **Scenarios:** 3 s of silence, 8 s of synthetic music, the fade after the music stops, and the music
+  at 30/60/86 frames/s.
+- **Reported:** brightness, LEDs above 10%, power, onsets and bass hits per second, and render time.
+- **Checks:** PASS/WARN for each. For example, Spectrum bars warns in silence because of its
+  intentional 2% floor glow.
 
 ## Simulator (`sim/`)
 
@@ -271,17 +285,21 @@ arduino-cli compile --fqbn teensy:avr:teensy41 --library effects <sketch folder>
 python sim/simulator.py                                   # synthetic 120 BPM music, default layout
 python sim/simulator.py --source teensy                   # live bands from the Visualizer sketch
 python sim/simulator.py --source pc                       # this PC's audio output, processed like the Teensy
+python sim/simulator.py --source silence --effect Pulse --set base=0.8   # nothing playing; override a parameter
 python sim/simulator.py --source recordings/rec_x.npz     # replay a recording
 python sim/simulator.py --layout sim/layouts/20m_spread_10x2m_30cm.json --effect "Bass ripple"
-python sim/simulator.py --duration 8 --screenshot shot.png   # automated check: run, save window, exit
+python sim/simulator.py --duration 12 --screenshot shot.png  # automated check: run, save window, exit
 ```
 
-- **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~4–6 s)
+- **Automated runs:** `--duration` runs, saves the screenshot and exits, printing the effect's parameters, the design numbers, and any compiler errors.
+  The first build takes ~5–8 s before anything renders, so use `--duration 12` or more.
+
+- **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~5–8 s)
   and reloads it without restarting. Effect selection and parameter values carry over.
   Compile errors appear in the panel while the previous build keeps running.
   Each build gets a unique DLL name because Windows locks loaded DLLs; old ones are deleted.
 - **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`.
-  Example layouts, both 20 m (600 LEDs at 30/m):
+  Example layouts, both 20 m (600 LEDs at 30/m); your own saved layouts sit alongside them:
   - `20m_panel_8x2.5m_15cm.json`: dense panel, 8 cm diffuser
   - `20m_spread_10x2m_30cm.json`: spread-out strips, bare LEDs
 - **Light model** (`render.py`):
@@ -398,6 +416,9 @@ python sim/simulator.py --duration 8 --screenshot shot.png   # automated check: 
 - **Tuning isn't persistent:** parameters reset to defaults on every reboot.
 - **Normalization test gap:** the bass-heavy test signal had highs below the noise gate, so
   normalization of the top bands hasn't been checked with real music.
+- **Onset detection depends on frame rate:** on the synthetic track, 4.0 onsets/s at 86 frames/s,
+  3.8 at 60, 2.1 at 30. Bass hits stay at 2.0/s. The simulator (55–75 frames/s) slightly
+  under-triggers onset-driven effects compared with the Teensy.
 
 ## Next steps
 
@@ -419,7 +440,6 @@ python sim/simulator.py --duration 8 --screenshot shot.png   # automated check: 
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
 - **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
   the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator.
-- **Effect design next steps:** a Teensy benchmark sketch that times each effect on the real
-  board; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
+- **Effect design next steps:** run `effects/examples/CompileCheck` on the board to get real effect timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
   drop / injection points, and showing the Teensy's actual LED output for comparison.

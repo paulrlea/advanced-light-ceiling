@@ -3,9 +3,11 @@
   python sim/simulator.py                                     # synthetic music, default layout
   python sim/simulator.py --source teensy                     # live bands from the Visualizer sketch
   python sim/simulator.py --source pc                         # this PC's audio output, processed like the Teensy
+  python sim/simulator.py --source silence --effect Pulse --set base=0.8   # nothing playing; override a parameter
   python sim/simulator.py --source recordings/rec_x.npz       # replay a recording
   python sim/simulator.py --layout sim/layouts/x.json --effect "Bass ripple"
-  python sim/simulator.py --duration 8 --screenshot shot.png  # automated check: run, save window, exit
+  python sim/simulator.py --duration 12 --screenshot shot.png # automated check: run, save window, exit
+                                                              # (the first build takes ~5-8 s of that)
 
 Saving any file under effects/src/ (or sim/native/) rebuilds the effect DLL and
 hot-reloads it without restarting; compile errors show in the panel and the
@@ -32,8 +34,8 @@ from render import SurfaceRenderer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RECORDINGS = ROOT / "recordings"
-SOURCE_KEYS = ("synthetic", "teensy", "pc")
-SOURCE_CHOICES = ("Synthetic demo", "Teensy (live)", "PC audio (loopback)", "Open recording...")
+SOURCE_KEYS = ("synthetic", "silence", "teensy", "pc")
+SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopback)", "Open recording...")
 DEFAULT_LAYOUT = layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
 ANALYZER_FPS = 86.2
 HISTORY_S = 10.0
@@ -122,6 +124,8 @@ class Simulator(QtWidgets.QMainWindow):
         self._first_build()
         if args.source != "synthetic":
             self._set_source(args.source)
+        if args.set and self.engine:
+            self._apply_param_overrides(args.set)
 
         self.apply_timer = QtCore.QTimer(singleShot=True, interval=150)
         self.apply_timer.timeout.connect(self.apply_layout)
@@ -505,6 +509,18 @@ class Simulator(QtWidgets.QMainWindow):
             label.setToolTip(info["description"])
             self.param_form.addRow(label, control)
 
+    def _apply_param_overrides(self, items):
+        """--set NAME=VALUE options for the starting effect."""
+        by_name = {info["name"]: k for k, info in enumerate(self.engine.params())}
+        for item in items:
+            name, _, value = item.partition("=")
+            name = name.strip()
+            if name not in by_name:
+                print(f"--set: '{self.effect_name}' has no parameter '{name}' (has: {', '.join(by_name)})")
+                continue
+            self._param_changed(by_name[name], float(value))
+        self._rebuild_param_controls()
+
     def _param_changed(self, index, value):
         applied = self.engine.set_param(index, value)
         name = self.engine.params()[index]["name"]
@@ -559,6 +575,8 @@ class Simulator(QtWidgets.QMainWindow):
         try:
             if spec == "synthetic":
                 new = sources.SyntheticSource()
+            elif spec == "silence":
+                new = sources.SilenceSource()
             elif spec == "teensy":
                 new = sources.TeensySource()
             elif spec == "pc":
@@ -575,7 +593,7 @@ class Simulator(QtWidgets.QMainWindow):
         self._build_dsp_controls()
 
     def _sync_source_combo(self):
-        kinds = {sources.SyntheticSource: 0, sources.TeensySource: 1, sources.PcAudioSource: 2}
+        kinds = {sources.SyntheticSource: 0, sources.SilenceSource: 1, sources.TeensySource: 2, sources.PcAudioSource: 3}
         self.source_combo.setCurrentIndex(kinds.get(type(self.source), len(SOURCE_KEYS)))
         is_teensy = isinstance(self.source, sources.TeensySource)
         self.record_button.setEnabled(is_teensy)
@@ -719,8 +737,10 @@ class Simulator(QtWidgets.QMainWindow):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--layout", default=str(DEFAULT_LAYOUT), help="layout JSON file")
-    ap.add_argument("--source", default="synthetic", help="synthetic | teensy | pc | path to a .npz recording")
+    ap.add_argument("--source", default="synthetic", help="synthetic | silence | teensy | pc | path to a .npz recording")
     ap.add_argument("--effect", default=None, help="effect name to start with")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="set a parameter of the starting effect (repeatable)")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     args = ap.parse_args()
@@ -734,6 +754,11 @@ def main():
                 window.grab().save(args.screenshot)
             print(f"simulator: {window.fps:.0f} frames/s, effect '{window.effect_name}', "
                   f"build: {window.build_status.text()}")
+            if window.build_errors.isVisible():
+                print("compiler output:")
+                print(window.build_errors.toPlainText())
+            if window.engine:
+                print("params: " + ", ".join(f"{p['name']}={p['value']:g}" for p in window.engine.params()))
             print(window.stats.text())
             app.quit()
         QtCore.QTimer.singleShot(int(args.duration * 1000), finish)
