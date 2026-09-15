@@ -1,0 +1,3 @@
+default_fqbn: teensy:avr:teensy41
+default_port: usb:0/140000/0/2
+default_protocol: teensy

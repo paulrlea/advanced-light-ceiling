@@ -1,0 +1,9 @@
+# Raw captures from tools/spectrum.py raw (regenerable, machine-specific)
+captures/
+
+# Python
+__pycache__/
+*.pyc
+
+# Arduino build output
+build/
