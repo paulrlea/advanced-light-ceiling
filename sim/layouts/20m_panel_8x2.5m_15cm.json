@@ -1,0 +1,19 @@
+{
+  "name": "20 m panel: 8 strips x 2.5 m, 15 cm apart, 8 cm diffuser",
+  "room_cm": [366, 366],
+  "strip_count": 8,
+  "strip_length_m": 2.5,
+  "leds_per_m": 30,
+  "spacing_cm": 15.0,
+  "axis": "horizontal",
+  "serpentine": true,
+  "outputs": 2,
+  "origin_cm": null,
+  "watts_per_led": 0.3,
+  "volts": 12.0,
+  "diffuser": {
+    "enabled": true,
+    "depth_cm": 8.0,
+    "blur_cm": 1.0
+  }
+}

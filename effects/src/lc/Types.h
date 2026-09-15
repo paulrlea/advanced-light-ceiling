@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
+namespace lc {
+
+constexpr float kPi = 3.14159265358979f;
+
+inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+inline float maxf(float a, float b) { return a > b ? a : b; }
+
+// Linear-light color: 1.0 = LED channel fully on. LED PWM is linear in light,
+// so these values map straight to LED duty cycle (see toBytes).
+struct Rgb {
+  float r, g, b;
+};
+
+inline Rgb operator*(Rgb c, float k) { return {c.r * k, c.g * k, c.b * k}; }
+inline Rgb& operator+=(Rgb& a, Rgb b) {
+  a.r += b.r;
+  a.g += b.g;
+  a.b += b.b;
+  return a;
+}
+
+// hue wraps around 0-1; sat and val are 0-1 (val is linear light).
+Rgb hsv(float hue, float sat, float val);
+
+// Linear float colors -> 8-bit RGB LED values, scaled by master brightness.
+// out must hold 3 * count bytes.
+void toBytes(const Rgb* in, size_t count, float brightness, uint8_t* out);
+
+constexpr uint8_t kMaxBands = 64;
+
+// Processed band levels from the Visualizer DSP chain (0-1 per band, bass first).
+struct AudioFrame {
+  uint8_t numBands = 0;
+  float left[kMaxBands] = {};
+  float right[kMaxBands] = {};
+  float agcRefDb = -40.0f;
+};
+
+struct RenderContext {
+  double timeS = 0;  // seconds since start
+  float dtS = 0;     // seconds since the previous frame
+  uint32_t frame = 0;
+};
+
+// A tunable effect parameter. Self-describing so UIs can build controls automatically.
+struct Param {
+  const char* name;
+  const char* description;
+  float minValue;
+  float maxValue;
+  float defaultValue;
+  float step;  // 0 = continuous; 1 = integer or on/off toggle
+  float value;
+};
+
+inline Param makeParam(const char* name, const char* description, float minValue, float maxValue,
+                       float defaultValue, float step = 0.0f) {
+  return Param{name, description, minValue, maxValue, defaultValue, step, defaultValue};
+}
+
+}  // namespace lc

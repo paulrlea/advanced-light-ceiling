@@ -1,0 +1,83 @@
+#include "BassRipple.h"
+
+namespace lc {
+
+BassRipple::BassRipple()
+    : Effect(params_, kCount),
+      params_{
+          makeParam("threshold", "How far bass must jump above its recent average to launch a ring", 0.02f, 1,
+                    0.2f),
+          makeParam("speed_cm_s", "How fast rings expand", 20, 600, 150),
+          makeParam("width_cm", "Thickness of each ring", 2, 150, 25),
+          makeParam("decay_s", "How long a ring stays bright", 0.1f, 5, 1.2f),
+          makeParam("hue_step", "Colour change between consecutive rings", 0, 0.5f, 0.12f),
+          makeParam("background", "Brightness of the mid-band colour wash", 0, 0.5f, 0.05f),
+          makeParam("random_origin", "0 = rings start at the centre, 1 = at random spots", 0, 1, 0, 1),
+      } {
+  for (Ring& ring : rings_) ring.active = false;
+}
+
+void BassRipple::begin(const Layout& layout) {
+  (void)layout;
+  for (Ring& ring : rings_) ring.active = false;
+  lastSpawn_ = -1e9;
+}
+
+float BassRipple::random01() {
+  // xorshift32: deterministic and identical on every platform
+  rng_ ^= rng_ << 13;
+  rng_ ^= rng_ >> 17;
+  rng_ ^= rng_ << 5;
+  return (rng_ >> 8) / 16777216.0f;
+}
+
+void BassRipple::spawn(const Layout& layout, double now, float strength) {
+  Ring* slot = &rings_[0];
+  for (Ring& ring : rings_) {
+    if (!ring.active) {
+      slot = &ring;
+      break;
+    }
+    if (ring.born < slot->born) slot = &ring;  // all busy: replace the oldest
+  }
+  bool randomOrigin = p(kRandomOrigin) >= 0.5f;
+  slot->x = layout.minX() + layout.width() * (randomOrigin ? random01() : 0.5f);
+  slot->y = layout.minY() + layout.height() * (randomOrigin ? random01() : 0.5f);
+  slot->born = now;
+  slot->strength = clamp01(strength);
+  hue_ += p(kHueStep);
+  slot->hue = hue_;
+  slot->active = true;
+  lastSpawn_ = now;
+}
+
+void BassRipple::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
+                        const RenderContext& ctx, Rgb* out) {
+  (void)audio;
+  // Uses bassRise directly (not features.bassHit) so the threshold stays adjustable per effect.
+  if (features.bassRise > p(kThreshold) && ctx.timeS - lastSpawn_ > 0.12) spawn(layout, ctx.timeS, features.bass);
+
+  Rgb wash = hsv(hue_ + 0.5f, 0.6f, p(kBackground) * features.mid);
+  for (size_t i = 0; i < layout.size(); i++) out[i] = wash;
+
+  const float width = p(kWidth);
+  const float maxRadius = std::sqrt(layout.width() * layout.width() + layout.height() * layout.height());
+  for (Ring& ring : rings_) {
+    if (!ring.active) continue;
+    float age = static_cast<float>(ctx.timeS - ring.born);
+    float envelope = ring.strength * std::exp(-age / p(kDecay));
+    float radius = age * p(kSpeed);
+    if (envelope < 0.005f || radius - 3.0f * width > maxRadius) {
+      ring.active = false;
+      continue;
+    }
+    Rgb color = hsv(ring.hue, 0.85f, 1.0f);
+    for (size_t i = 0; i < layout.size(); i++) {
+      float dx = layout[i].x - ring.x, dy = layout[i].y - ring.y;
+      float z = (std::sqrt(dx * dx + dy * dy) - radius) / width;
+      if (z > -3.0f && z < 3.0f) out[i] += color * (envelope * std::exp(-z * z));
+    }
+  }
+}
+
+}  // namespace lc

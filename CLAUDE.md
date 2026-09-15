@@ -36,6 +36,27 @@ results, gotchas and open items. This file only covers how to operate in this en
 - **Retesting DSP changes:** check silence (bars dark), tone band mapping, and a bass-heavy
   signal with `norm` on/off. The README has the baseline numbers.
 
+## Simulator and effects
+- **Automated runs:** `python sim/simulator.py --duration N --screenshot <scratchpad>/x.png`
+  prints the design numbers and build status on exit. View the PNG to check rendering.
+  Without `--duration` the window stays open on the user's screen.
+- **Build failures:**
+  - **Silent g++ exit** (no output, exit 127 or `0xC0E90002`): either g++ can't find its DLLs
+    (native.py adds its bin dir to PATH) or Smart App Control was re-enabled. Check
+    `HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy` `VerifiedAndReputablePolicyState`
+    (0 = off). Changing it is the user's decision, not yours.
+  - **Timing:** DLL builds take ~4–6 s.
+- **Effect authoring:** follow `effects/EFFECTS_GUIDE.md`. The `render()` signature and
+  `AudioFeatures` fields are documented there; update the guide when either changes.
+- **PC audio:** `--source pc` captures the default output device's loopback. Anything this PC plays
+  goes both into the Teensy (headphone jack) and the loopback, so both sources can be tested with
+  one WAV. `sim/dsp.py` mirrors `Visualizer.ino`; change both together.
+- **Portability:** effects must stay portable (no Windows/Arduino headers, no `min`/`max`/`PI`
+  macros, deterministic RNG). After changing `effects/`, also run the Teensy compile check from
+  the README.
+- **Hot-reload testing:** run the simulator as a subprocess, edit a source file mid-run, and
+  always restore the file afterwards.
+
 ## Conventions
 - **Compatibility:** keep ADC_Check working as the diagnostic sketch, and keep the `RAW0` format
   identical in both sketches so `spectrum.py raw` works with either.

@@ -11,11 +11,26 @@ work): a control panel for live tuning, then LED output. See [Next steps](#next-
 ```
 ADC_Check/      diagnostic sketch: raw ADC + per-bin FFT, measurement output
 Visualizer/     main sketch: 32 log bands, noise gate, smoothing, AGC, normalization
+effects/        portable C++17 LED layout + effects library (Arduino library layout),
+                shared by future Teensy LED firmware and the simulator
+  EFFECTS_GUIDE.md  how to write an effect (start here to design effects)
+sim/
+  simulator.py  LED ceiling simulator: layouts, diffuser model, effects, power/timing numbers
+  native.py     builds effects/ into a DLL with g++ and wraps its C API (hot reload)
+  native/       lc_capi.cpp: the C API the DLL exports
+  render.py     diffuser / bare-LED light model -> sRGB image
+  sources.py    band sources: synthetic music, live Teensy, PC audio loopback, recordings
+  dsp.py        numpy port of the Visualizer band processing (for the PC audio source)
+  presets.py    effect presets
+  presets/      saved effect presets (JSON)
+  layout.py     layout JSON loading and derived numbers
+  layouts/      one JSON file per room design
 tools/
   spectrum.py   measurement tool (raw capture + numpy analysis, ADC_Check live plots)
   visualizer.py live bar display + keyboard tuning for the Visualizer sketch (pyqtgraph)
   requirements.txt
-captures/       CSVs written by `spectrum.py raw`
+captures/       CSVs written by `spectrum.py raw` (not tracked)
+recordings/     band recordings saved from the simulator (created on first recording)
 ```
 
 ---
@@ -67,7 +82,16 @@ arduino-cli config set board_manager.additional_urls https://www.pjrc.com/teensy
 arduino-cli core update-index
 arduino-cli core install teensy:avr          # verified with 1.62.0
 python -m pip install --user -r tools/requirements.txt
+# for the simulator's effect DLL (a Windows-targeting compiler; the Teensy toolchain only builds ARM)
+winget install --id BrechtSanders.WinLibs.POSIX.UCRT -e --source winget
 ```
+
+**Smart App Control:** Windows 11 blocks unsigned native code when Smart App Control is on,
+which stops both WinLibs `g++` and any locally built DLL. You can confirm it from the
+CodeIntegrity event log (`0xC0E90002` / event 3077). On this PC it was turned off on 2026-09-15
+so the simulator can build effects. `sim/native.py` finds WinLibs `g++` under
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages` even when it isn't on PATH, and puts its `bin`
+folder on PATH for the build, since g++ fails silently without its own DLLs.
 
 - **Teensy core:** installs to `%LOCALAPPDATA%\Arduino15\packages\teensy\hardware\avr\1.62.0`.
   Its bundled `ADC` (v9.1) and CMSIS-DSP (`arm_math.h`, linked as
@@ -199,6 +223,123 @@ on/off, `-`/`=` normtime, `d` defaults, `c` calibrate.
 
 ---
 
+## LED effects library (`effects/`)
+
+Plain C++17 with no Arduino or Windows APIs, packaged as an Arduino library, so the same files
+build for the Teensy and for the simulator's DLL.
+
+- **Layout** (`lc/Layout.h`): parallel strips on a grid (`GridConfig`: strip count, LEDs per strip,
+  pitch, spacing, origin, axis, serpentine, outputs).
+  - **Wiring order:** LED index = wiring order (strip 0 first).
+  - **Positions:** each LED has an x/y position in cm, its strip, its index along the strip, and its data output.
+  - **Outputs:** whole strips are split evenly between them.
+- **Effect** (`lc/Effect.h`): `render(layout, audio, features, ctx, Rgb* out)` fills linear-light
+  colors (1.0 = channel fully on).
+  - **Coordinates:** effects work in cm, not LED numbers, so they run on any layout.
+  - **Parameters:** each effect owns self-describing `Param`s (name, description, range,
+    default, step), so UIs build their controls automatically.
+- **Audio input:** `AudioFrame` carries the Visualizer's processed band levels (0–1).
+  `AudioAnalyzer` (`lc/AudioFeatures.h`) derives shared cues from them once per frame, so every
+  effect uses the same beat detection:
+  - **Energy:** level, bass/mid/treble (split at 250 Hz and 4 kHz) and how fast each is rising.
+  - **Change:** per-band and total flux.
+  - **Hits:** onsets and bass hits, with time since the last of each.
+- **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer, and runs one
+  frame. The simulator's DLL uses it, and the Teensy LED firmware should too, so both run identical code.
+- **Output:** `toBytes()` quantizes to 8-bit LED values with master brightness.
+- **Adding an effect:** see [effects/EFFECTS_GUIDE.md](effects/EFFECTS_GUIDE.md). Copy the `Pulse`
+  template and register it in `lc/Effects.cpp`.
+
+| Effect | What it does |
+|---|---|
+| Spectrum bars | Bands side by side across one axis; bars grow from the centre line of the other. Mirror mode puts bass in the middle with L/R on either side |
+| Bass ripple | `bassRise` above its threshold launches expanding rings; `mid` sets a dim wash |
+| Pulse | Template effect: brightness follows loudness, flashes on onsets, color follows bass vs. treble, optional edge fade |
+| Wiring test | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
+
+**Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on.
+Nothing on the Teensy uses it yet (LED output firmware is a next step).
+Compile a sketch against it with:
+
+```powershell
+arduino-cli compile --fqbn teensy:avr:teensy41 --library effects <sketch folder>
+```
+
+## Simulator (`sim/`)
+
+```powershell
+python sim/simulator.py                                   # synthetic 120 BPM music, default layout
+python sim/simulator.py --source teensy                   # live bands from the Visualizer sketch
+python sim/simulator.py --source pc                       # this PC's audio output, processed like the Teensy
+python sim/simulator.py --source recordings/rec_x.npz     # replay a recording
+python sim/simulator.py --layout sim/layouts/20m_spread_10x2m_30cm.json --effect "Bass ripple"
+python sim/simulator.py --duration 8 --screenshot shot.png   # automated check: run, save window, exit
+```
+
+- **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~4–6 s)
+  and reloads it without restarting. Effect selection and parameter values carry over.
+  Compile errors appear in the panel while the previous build keeps running.
+  Each build gets a unique DLL name because Windows locks loaded DLLs; old ones are deleted.
+- **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`.
+  Example layouts, both 20 m (600 LEDs at 30/m):
+  - `20m_panel_8x2.5m_15cm.json`: dense panel, 8 cm diffuser
+  - `20m_spread_10x2m_30cm.json`: spread-out strips, bare LEDs
+- **Light model** (`render.py`):
+  - **Diffuser:** each LED is a Lambertian emitter onto a flat diffuser at depth *d*,
+    `E(r) ∝ d²/(d²+r²)²`, plus a Gaussian for the material's own scatter. The tail is cut at
+    4.5 *d* and renormalized.
+  - **Bare LEDs:** a 5 mm core with a faint glow.
+  - **Pipeline:** light is accumulated in linear units and shown through sRGB encoding with a
+    screen-only exposure control.
+  - **Speed:** small spots are drawn directly and wide diffuser blur uses FFT convolution.
+    Deep diffusers place LEDs bilinearly so the coarse grid doesn't add false ripple.
+- **Design numbers panel:**
+  - **Layout:** LED count, covered area, strip gap vs. pitch.
+  - **Data timing:** LEDs per output → ms per update and max updates/s (30 µs per LED + 0.28 ms
+    latch), flagged if below the 86/s analyzer rate.
+  - **Current:** full-white and live current (total and busiest output), plus a 10 s peak and average.
+  - **Power assumption:** 0.3 W per LED at full white. That's a typical WS2815 listing, not
+    measured, so set `watts_per_led` from your strip's listing.
+- **PC audio source:** WASAPI loopback of the default output device (PyAudioWPatch), run through
+  `dsp.py`, a numpy port of the Visualizer chain with the same defaults. Its six settings are
+  adjustable in the panel.
+  - **Matching bands:** the window is resized to 2228 samples at 48 kHz, so window length, bin
+    width and band edges match the Teensy (edges within 1.6 Hz).
+  - **It's a reference, not ground truth:** there's no analog front end or ADC noise, and levels
+    are relative to digital full scale. On this PC a −20 dBFS test file read about −11 dB through
+    loopback (likely driver processing); the auto-gain absorbs the difference.
+  - **No audio playing:** Windows delivers nothing, so the source feeds silence and bars decay.
+- **Presets:** "Save preset..." stores the current effect's parameter values by name in
+  `sim/presets/<effect>__<name>.json`; choosing a preset applies it and ignores unknown names.
+- **Audio features panel:** live readout of `lc::AudioFeatures`, including onset and bass-hit indicators.
+- **Recordings:** with the Teensy source selected, "Start recording" saves BND1 frames to
+  `recordings/rec_*.npz`, to replay the same music against different layouts and effects.
+
+**Verified 2026-09-15:**
+- **Frame rate:** 54–72 frames/s on this PC (WS2815 panel with diffuser, and bare LEDs).
+- **C API:** effects render in 13–34 µs per frame for 600 LEDs; serpentine order and the
+  300/300 output split are correct.
+- **Audio features:**
+  - **Synthetic 120 BPM track, 8 s:** 16 bass hits (one per kick) and 31 onsets (eighth-note hats).
+  - **Silence, 3 s:** no triggers.
+  - **Generated groove through PC audio:** kick every 0.5 s, ~8 s window: 18 bass hits, 16 onsets.
+- **DSP port:** a full-scale sine reads 0 dB in its band. A steady tone lights only its band at
+  0.855, which is (range − 3 dB headroom) / range, raised to gamma. Silence goes dark.
+  - **PC loopback test tone:** L 1 kHz → band 17 (969–1163 Hz), R 1.5 kHz → band 19 (1400–1702 Hz).
+- **Presets:** save → change → load restored the saved value.
+- **Hot reload:** a mid-run edit (bass hue) took effect; a mid-run syntax error showed "Build failed"
+  while the previous build kept rendering.
+- **Diffuser ripple vs. depth** (ripple = brightness variation across strips at the panel centre, full white):
+
+  | Strip spacing | 4 cm | 8 cm | 12 cm | 15 cm | 20 cm | 30 cm |
+  |---|---|---|---|---|---|---|
+  | 15 cm | 58% | 16% | 3.5% | 2.7% | 3.6%* | 5.4%* |
+  | 30 cm | 91% | 60% | 34% | 20% | 7.8% | 3.5% |
+
+  Ripple roughly follows the spacing ÷ depth ratio: a diffuser about as deep as the strip spacing
+  looks even. *On the narrow 8-strip panel, deeper diffusers mostly measure the panel's own
+  brightness fall-off toward its edges, not stripes.
+
 ## Measured performance and verification (2026-09-15)
 
 | What | Result |
@@ -271,5 +412,14 @@ on/off, `-`/`=` normtime, `d` defaults, `c` calibrate.
     (range + gamma), Smoothness (attack + release) and Bass/treble balance (norm).
   - **Le Potato caveats:** no onboard Wi-Fi/Bluetooth, weak GPU (test pyqtgraph there early),
     and it needs a read-only filesystem to survive power cuts.
-- **LED output:** map `bandOut` to the LED layout, with brightness correction, color mapping and
-  possibly beat detection.
+- **LED hardware plan:**
+  - **Budget:** WS2815 (12 V, 30 LEDs/m) strips on hand, 40 m total; up to 20 m (600 LEDs) per
+    installation, two installations planned in ~12 × 12 ft rooms.
+  - **Data outputs:** 600 LEDs needs 2 outputs for 86 updates/s (1 output ≈ 55/s).
+  - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
+- **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
+  the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator.
+- **Effect design next steps:** a Teensy benchmark sketch that times each effect on the real
+  board; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
+- **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
+  drop / injection points, and showing the Teensy's actual LED output for comparison.

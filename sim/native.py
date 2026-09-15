@@ -1,0 +1,184 @@
+"""Builds the shared C++ effect library into a DLL and wraps its C API (native/lc_capi.cpp).
+
+Windows locks a loaded DLL, so every build gets a new file name; the previous DLL is
+unloaded and deleted once the new one is running.
+"""
+
+import ctypes
+import os
+import pathlib
+import shutil
+import subprocess
+import time
+
+import numpy as np
+
+SIM_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = SIM_DIR.parent
+EFFECTS_SRC = ROOT / "effects" / "src"
+CAPI = SIM_DIR / "native" / "lc_capi.cpp"
+BUILD_DIR = SIM_DIR / "build"
+
+API_VERSION = 2
+FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
+                 "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
+SMART_APP_CONTROL_BLOCK = 0xC0E90002
+
+
+class BuildError(Exception):
+    pass
+
+
+def find_gpp():
+    exe = shutil.which("g++")
+    if exe:
+        return exe
+    packages = pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+    for candidate in packages.glob("BrechtSanders.WinLibs*/mingw64/bin/g++.exe"):
+        return str(candidate)
+    return None
+
+
+def watched_files():
+    return [CAPI, *EFFECTS_SRC.rglob("*.cpp"), *EFFECTS_SRC.rglob("*.h")]
+
+
+def newest_source_mtime():
+    return max(f.stat().st_mtime for f in watched_files())
+
+
+def build():
+    """Compile a fresh DLL. Returns (path, warnings); raises BuildError with compiler output."""
+    gpp = find_gpp()
+    if not gpp:
+        raise BuildError("g++ not found. Install WinLibs: winget install BrechtSanders.WinLibs.POSIX.UCRT")
+    BUILD_DIR.mkdir(exist_ok=True)
+    out = BUILD_DIR / f"lc_effects_{time.time_ns()}.dll"
+    sources = [CAPI, *sorted(EFFECTS_SRC.rglob("*.cpp"))]
+    cmd = [gpp, "-std=c++17", "-O2", "-Wall", "-Wextra", "-shared", "-static",
+           "-I", str(EFFECTS_SRC), *map(str, sources), "-o", str(out)]
+    env = dict(os.environ)
+    env["PATH"] = str(pathlib.Path(gpp).parent) + os.pathsep + env.get("PATH", "")  # g++ needs its own DLLs
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    if result.returncode != 0:
+        if result.returncode & 0xFFFFFFFF == SMART_APP_CONTROL_BLOCK:
+            raise BuildError("g++ was blocked by Windows Smart App Control (0xC0E90002).")
+        raise BuildError(result.stderr.strip() or f"g++ exited with code {result.returncode}")
+    return out, result.stderr.strip()
+
+
+def remove_stale_builds(keep=()):
+    keep = {pathlib.Path(p).resolve() for p in keep}
+    for dll in BUILD_DIR.glob("lc_effects_*.dll"):
+        if dll.resolve() not in keep:
+            try:
+                dll.unlink()
+            except OSError:
+                pass  # still loaded by another process
+
+
+class _Grid(ctypes.Structure):
+    _fields_ = [("strip_count", ctypes.c_int), ("leds_per_strip", ctypes.c_int),
+                ("pitch_cm", ctypes.c_float), ("spacing_cm", ctypes.c_float),
+                ("origin_x_cm", ctypes.c_float), ("origin_y_cm", ctypes.c_float),
+                ("vertical", ctypes.c_int), ("serpentine", ctypes.c_int), ("outputs", ctypes.c_int)]
+
+
+class Engine:
+    """One loaded copy of the effect DLL."""
+
+    def __init__(self, dll_path):
+        self.path = pathlib.Path(dll_path)
+        self._lib = ctypes.CDLL(str(self.path))
+        lib = self._lib
+        f, i, c, p = ctypes.c_float, ctypes.c_int, ctypes.c_char_p, ctypes.POINTER
+        lib.lc_api_version.restype = i
+        lib.lc_set_grid.argtypes = [p(_Grid)]
+        lib.lc_set_grid.restype = i
+        lib.lc_led_info.argtypes = [p(f), p(i), p(i)]
+        lib.lc_effect_count.restype = i
+        lib.lc_effect_name.argtypes = [i]
+        lib.lc_effect_name.restype = c
+        lib.lc_effect_description.argtypes = [i]
+        lib.lc_effect_description.restype = c
+        lib.lc_select_effect.argtypes = [i]
+        lib.lc_param_count.restype = i
+        lib.lc_param_info.argtypes = [i, p(c), p(c), p(f), p(f), p(f), p(f), p(f)]
+        lib.lc_set_param.argtypes = [i, f]
+        lib.lc_set_param.restype = f
+        lib.lc_render.argtypes = [ctypes.c_double, f, p(f), p(f), i, f, f, p(ctypes.c_ubyte)]
+        lib.lc_render.restype = i
+        lib.lc_features.argtypes = [p(f), i]
+        lib.lc_features.restype = i
+        if lib.lc_api_version() != API_VERSION:
+            raise BuildError(f"DLL API version {lib.lc_api_version()} != {API_VERSION}")
+        self.led_count = 0
+        self._out = np.zeros(0, np.uint8)
+        self._features = np.zeros(len(FEATURE_NAMES), np.float32)
+
+    def close(self):
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
+        kernel32.FreeLibrary(self._lib._handle)
+        self._lib = None
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+    def set_grid(self, grid):
+        g = _Grid(grid["strip_count"], grid["leds_per_strip"], grid["pitch_cm"], grid["spacing_cm"],
+                  grid["origin_x_cm"], grid["origin_y_cm"], int(grid["vertical"]), int(grid["serpentine"]),
+                  grid["outputs"])
+        n = self._lib.lc_set_grid(ctypes.byref(g))
+        if n < 0:
+            raise ValueError("invalid layout (needs at least 1 strip, 1 LED and 1-255 outputs)")
+        self.led_count = n
+        self._out = np.zeros(3 * n, np.uint8)
+        return n
+
+    def led_info(self):
+        n = self.led_count
+        xy = np.zeros(2 * n, np.float32)
+        strip = np.zeros(n, np.int32)
+        output = np.zeros(n, np.int32)
+        self._lib.lc_led_info(_ptr(xy, ctypes.c_float), _ptr(strip, ctypes.c_int), _ptr(output, ctypes.c_int))
+        return xy.reshape(n, 2), strip, output
+
+    def effects(self):
+        return [(self._lib.lc_effect_name(k).decode(), self._lib.lc_effect_description(k).decode())
+                for k in range(self._lib.lc_effect_count())]
+
+    def select_effect(self, index):
+        self._lib.lc_select_effect(index)
+
+    def params(self):
+        out = []
+        for k in range(self._lib.lc_param_count()):
+            name, desc = ctypes.c_char_p(), ctypes.c_char_p()
+            vals = [ctypes.c_float() for _ in range(5)]
+            self._lib.lc_param_info(k, ctypes.byref(name), ctypes.byref(desc), *map(ctypes.byref, vals))
+            value, lo, hi, default, step = (v.value for v in vals)
+            out.append(dict(name=name.value.decode(), description=desc.value.decode(), value=value,
+                            min=lo, max=hi, default=default, step=step))
+        return out
+
+    def set_param(self, index, value):
+        return self._lib.lc_set_param(index, float(value))
+
+    def render(self, time_s, dt_s, left, right, agc_ref_db, brightness):
+        """Returns (led_count, 3) uint8 LED values."""
+        left = np.ascontiguousarray(left, np.float32)
+        right = np.ascontiguousarray(right, np.float32)
+        self._lib.lc_render(time_s, dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left),
+                            agc_ref_db, brightness, _ptr(self._out, ctypes.c_ubyte))
+        return self._out.reshape(-1, 3)
+
+    def features(self):
+        """Audio features from the last render, as a dict (see lc::AudioFeatures)."""
+        self._lib.lc_features(_ptr(self._features, ctypes.c_float), len(self._features))
+        return dict(zip(FEATURE_NAMES, self._features.tolist()))
+
+
+def _ptr(array, ctype):
+    return array.ctypes.data_as(ctypes.POINTER(ctype))

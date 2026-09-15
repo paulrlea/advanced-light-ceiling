@@ -1,0 +1,54 @@
+#include "SpectrumBars.h"
+
+namespace lc {
+
+SpectrumBars::SpectrumBars()
+    : Effect(params_, kCount),
+      params_{
+          makeParam("bands_along_y", "0 = bands run left to right, 1 = front to back", 0, 1, 0, 1),
+          makeParam("mirror", "1 = bass in the middle, L on one side and R on the other; 0 = L+R, bass at one edge",
+                    0, 1, 1, 1),
+          makeParam("hue_start", "Colour of the bass band (0-1 around the colour wheel)", 0, 1, 0.66f),
+          makeParam("hue_span", "How far the colour shifts from bass to treble", 0, 1, 0.66f),
+          makeParam("saturation", "0 = white bars, 1 = fully coloured", 0, 1, 0.9f),
+          makeParam("softness", "Width of the fade at the end of each bar", 0, 0.5f, 0.15f),
+          makeParam("floor", "Dim glow on unlit LEDs so the layout stays visible", 0, 0.3f, 0.02f),
+      } {}
+
+void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
+                          const RenderContext& ctx, Rgb* out) {
+  (void)features;
+  (void)ctx;
+  const uint8_t nb = audio.numBands;
+  const bool alongY = p(kAxis) >= 0.5f;
+  const bool mirror = p(kMirror) >= 0.5f;
+  const float softness = maxf(p(kSoftness), 0.001f);
+  const float floorLevel = p(kFloor);
+
+  for (size_t i = 0; i < layout.size(); i++) {
+    if (nb == 0) {
+      out[i] = {0, 0, 0};
+      continue;
+    }
+    const LedInfo& led = layout[i];
+    float u = alongY ? layout.normY(led.y) : layout.normX(led.x);  // band axis
+    float w = alongY ? layout.normX(led.x) : layout.normY(led.y);  // bar growth axis
+
+    float bandPos = mirror ? std::fabs(u - 0.5f) * 2.0f : u;
+    int band = static_cast<int>(bandPos * nb);
+    if (band >= nb) band = nb - 1;
+    float level;
+    if (mirror)
+      level = (u < 0.5f ? audio.left : audio.right)[band];
+    else
+      level = 0.5f * (audio.left[band] + audio.right[band]);
+
+    float distFromCentre = std::fabs(w - 0.5f) * 2.0f;
+    float intensity = clamp01((level - distFromCentre) / softness);
+    float bandFrac = nb > 1 ? static_cast<float>(band) / (nb - 1) : 0.0f;
+    float hue = p(kHueStart) - p(kHueSpan) * bandFrac;
+    out[i] = hsv(hue, p(kSaturation), floorLevel + (1.0f - floorLevel) * intensity);
+  }
+}
+
+}  // namespace lc

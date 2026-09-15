@@ -1,0 +1,744 @@
+"""LED ceiling simulator: strip layouts, diffusers and the shared C++ effects.
+
+  python sim/simulator.py                                     # synthetic music, default layout
+  python sim/simulator.py --source teensy                     # live bands from the Visualizer sketch
+  python sim/simulator.py --source pc                         # this PC's audio output, processed like the Teensy
+  python sim/simulator.py --source recordings/rec_x.npz       # replay a recording
+  python sim/simulator.py --layout sim/layouts/x.json --effect "Bass ripple"
+  python sim/simulator.py --duration 8 --screenshot shot.png  # automated check: run, save window, exit
+
+Saving any file under effects/src/ (or sim/native/) rebuilds the effect DLL and
+hot-reloads it without restarting; compile errors show in the panel and the
+previous build keeps running.
+"""
+
+import argparse
+import collections
+import datetime
+import pathlib
+import threading
+import time
+
+import numpy as np
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtCore, QtWidgets
+
+import dsp
+import layout as layouts
+import native
+import presets
+import sources
+from render import SurfaceRenderer
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RECORDINGS = ROOT / "recordings"
+SOURCE_KEYS = ("synthetic", "teensy", "pc")
+SOURCE_CHOICES = ("Synthetic demo", "Teensy (live)", "PC audio (loopback)", "Open recording...")
+DEFAULT_LAYOUT = layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
+ANALYZER_FPS = 86.2
+HISTORY_S = 10.0
+
+
+class ParamControl(QtWidgets.QWidget):
+    """Slider + spin box (or a checkbox for on/off params) bound to one effect parameter."""
+
+    changed = QtCore.Signal(int, float)
+
+    def __init__(self, index, info):
+        super().__init__()
+        self.index = index
+        self.info = info
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.setToolTip(info["description"])
+        if info["step"] == 1 and info["min"] == 0 and info["max"] == 1:
+            self.check = QtWidgets.QCheckBox()
+            self.check.setChecked(info["value"] >= 0.5)
+            self.check.toggled.connect(lambda on: self.changed.emit(self.index, 1.0 if on else 0.0))
+            row.addWidget(self.check)
+            row.addStretch()
+            return
+        self.check = None
+        self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 1000)
+        self.spin = QtWidgets.QDoubleSpinBox()
+        self.spin.setRange(info["min"], info["max"])
+        self.spin.setDecimals(0 if info["step"] >= 1 else 3)
+        self.spin.setSingleStep(info["step"] or (info["max"] - info["min"]) / 100)
+        self.spin.setFixedWidth(80)
+        self.set_value(info["value"])
+        self.slider.valueChanged.connect(self._from_slider)
+        self.spin.valueChanged.connect(self._from_spin)
+        row.addWidget(self.slider)
+        row.addWidget(self.spin)
+
+    def set_value(self, value):
+        if self.check:
+            self.check.setChecked(value >= 0.5)
+            return
+        for w in (self.slider, self.spin):
+            w.blockSignals(True)
+        self.spin.setValue(value)
+        span = self.info["max"] - self.info["min"]
+        self.slider.setValue(int(round((value - self.info["min"]) / span * 1000)) if span else 0)
+        for w in (self.slider, self.spin):
+            w.blockSignals(False)
+
+    def _from_slider(self, pos):
+        value = self.info["min"] + pos / 1000 * (self.info["max"] - self.info["min"])
+        self.spin.blockSignals(True)
+        self.spin.setValue(value)
+        self.spin.blockSignals(False)
+        self.changed.emit(self.index, value)
+
+    def _from_spin(self, value):
+        self.set_value(value)
+        self.changed.emit(self.index, value)
+
+
+class Simulator(QtWidgets.QMainWindow):
+    def __init__(self, args):
+        super().__init__()
+        self.setWindowTitle("LightCeiling simulator")
+        self.resize(1500, 900)
+        self.layout_path = pathlib.Path(args.layout).resolve()
+        self.layout = layouts.load(self.layout_path)
+        self.engine = None
+        self.effect_name = args.effect
+        self.param_memory = collections.defaultdict(dict)  # effect name -> {param: value}, survives reloads
+        self.renderer = SurfaceRenderer()
+        self.source = sources.SyntheticSource()
+        self.history = collections.deque()
+        self.t0 = self.last_tick = time.perf_counter()
+        self.frames = 0
+        self.fps = 0.0
+        self.fps_mark = (self.t0, 0)
+        self.build_result = None
+        self.building = False
+        self.onset_flash = self.bass_flash = 0.0
+
+        self._build_ui()
+        self._load_layout_into_form()
+        self._first_build()
+        if args.source != "synthetic":
+            self._set_source(args.source)
+
+        self.apply_timer = QtCore.QTimer(singleShot=True, interval=150)
+        self.apply_timer.timeout.connect(self.apply_layout)
+        self.frame_timer = QtCore.QTimer(interval=10)
+        self.frame_timer.timeout.connect(self.tick)
+        self.frame_timer.start()
+        self.watch_timer = QtCore.QTimer(interval=700)
+        self.watch_timer.timeout.connect(self.check_sources_changed)
+        self.watch_timer.start()
+
+    # ---------------------------------------------------------------- UI
+    def _build_ui(self):
+        pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
+        splitter = QtWidgets.QSplitter()
+        self.setCentralWidget(splitter)
+
+        self.plot = pg.PlotWidget(background="#000000")
+        self.plot.setAspectLocked(True)
+        self.plot.invertY(True)
+        self.plot.setLabel("bottom", "x", units="cm")
+        self.plot.setLabel("left", "y", units="cm")
+        self.plot.showGrid(x=True, y=True, alpha=0.08)
+        self.image = pg.ImageItem()
+        self.plot.addItem(self.image)
+        self.room_outline = pg.PlotDataItem(pen=pg.mkPen("#555", width=1, style=QtCore.Qt.PenStyle.DashLine))
+        self.strip_lines = pg.PlotDataItem(pen=pg.mkPen("#ffffff30", width=1), connect="pairs")
+        self.plot.addItem(self.room_outline)
+        self.plot.addItem(self.strip_lines)
+        splitter.addWidget(self.plot)
+
+        panel = QtWidgets.QWidget()
+        col = QtWidgets.QVBoxLayout(panel)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(panel)
+        scroll.setMinimumWidth(470)
+        splitter.addWidget(scroll)
+        splitter.setSizes([1010, 490])
+
+        # Audio source
+        box, form = self._group(col, "Audio source")
+        self.source_combo = QtWidgets.QComboBox()
+        self.source_combo.addItems(SOURCE_CHOICES)
+        self.source_combo.activated.connect(self._source_chosen)
+        self.record_button = QtWidgets.QPushButton("Start recording")
+        self.record_button.setEnabled(False)
+        self.record_button.clicked.connect(self._toggle_recording)
+        form.addRow("Source", self.source_combo)
+        form.addRow("", self.record_button)
+
+        # PC audio processing (only shown for the PC audio source)
+        self.dsp_box, self.dsp_form = self._group(col, "PC audio processing (numpy port of the Visualizer chain)")
+        self.dsp_box.hide()
+
+        # Layout
+        box, form = self._group(col, "Layout")
+        self.layout_combo = QtWidgets.QComboBox()
+        self._refresh_layout_list()
+        self.layout_combo.activated.connect(self._layout_chosen)
+        buttons = QtWidgets.QHBoxLayout()
+        save = QtWidgets.QPushButton("Save")
+        save.clicked.connect(lambda: self._save_layout(self.layout_path))
+        save_as = QtWidgets.QPushButton("Save as...")
+        save_as.clicked.connect(self._save_layout_as)
+        buttons.addWidget(save)
+        buttons.addWidget(save_as)
+        form.addRow("File", self.layout_combo)
+        form.addRow("", buttons)
+        self.fields = {}
+        self._field(form, "name", "Name", QtWidgets.QLineEdit())
+        self._field(form, "room_w", "Room width (cm)", self._spin(50, 3000, 0))
+        self._field(form, "room_h", "Room depth (cm)", self._spin(50, 3000, 0))
+        self._field(form, "strip_count", "Strips", self._spin(1, 200, 0))
+        self._field(form, "strip_length_m", "Strip length (m)", self._spin(0.1, 20, 2, 0.1))
+        self._field(form, "leds_per_m", "LEDs per metre", self._spin(1, 240, 0))
+        self._field(form, "spacing_cm", "Strip spacing (cm)", self._spin(0, 500, 1, 0.5))
+        axis = QtWidgets.QComboBox()
+        axis.addItems(["horizontal", "vertical"])
+        self._field(form, "axis", "Strips run", axis)
+        self._field(form, "serpentine", "Serpentine wiring", QtWidgets.QCheckBox())
+        self._field(form, "outputs", "Data outputs", self._spin(1, 64, 0))
+        self._field(form, "watts_per_led", "Watts per LED (full white)", self._spin(0.01, 5, 3, 0.01))
+        self._field(form, "volts", "Supply volts", self._spin(1, 48, 1))
+
+        # Diffuser / view
+        box, form = self._group(col, "Diffuser and view")
+        self._field(form, "diffuser_enabled", "Diffuser", QtWidgets.QCheckBox())
+        self._field(form, "depth_cm", "Depth, LEDs to diffuser (cm)", self._spin(0.5, 100, 1, 0.5))
+        self._field(form, "blur_cm", "Material scatter (cm)", self._spin(0, 20, 1, 0.5))
+        self.exposure = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.exposure.setRange(-300, 300)  # log2 exposure x 100
+        self.exposure.setToolTip("Screen exposure only; a monitor can't show real LED brightness")
+        self.exposure_label = QtWidgets.QLabel()
+        self.exposure.valueChanged.connect(self._exposure_changed)
+        form.addRow("Exposure", self._with_label(self.exposure, self.exposure_label))
+        self.show_strips = QtWidgets.QCheckBox("Show strip lines and room outline")
+        self.show_strips.setChecked(True)
+        self.show_strips.toggled.connect(self._update_overlay_visibility)
+        form.addRow("", self.show_strips)
+
+        # Effect
+        box, form = self._group(col, "Effect")
+        self.effect_combo = QtWidgets.QComboBox()
+        self.effect_combo.activated.connect(self._effect_chosen)
+        self.effect_description = QtWidgets.QLabel(wordWrap=True)
+        self.effect_description.setStyleSheet("color: #888")
+        self.brightness = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.brightness.setRange(0, 100)
+        self.brightness.setValue(100)
+        self.brightness_label = QtWidgets.QLabel()
+        self.brightness.valueChanged.connect(lambda v: self.brightness_label.setText(f"{v}%"))
+        self.brightness_label.setText("100%")
+        self.preset_combo = QtWidgets.QComboBox()
+        self.preset_combo.setToolTip("Saved parameter sets for this effect (sim/presets/)")
+        self.preset_combo.activated.connect(self._preset_chosen)
+        save_preset = QtWidgets.QPushButton("Save preset...")
+        save_preset.clicked.connect(self._save_preset)
+        form.addRow("Effect", self.effect_combo)
+        form.addRow("", self.effect_description)
+        form.addRow("Preset", self._with_widget(self.preset_combo, save_preset))
+        form.addRow("Master brightness", self._with_label(self.brightness, self.brightness_label))
+        self.param_form = form
+        self.param_rows_start = form.rowCount()
+
+        # Audio features (what effects receive besides the bands)
+        box, vbox = self._group(col, "Audio features (lc::AudioFeatures)", QtWidgets.QVBoxLayout)
+        self.features_label = QtWidgets.QLabel()
+        self.features_label.setStyleSheet("font-family: Consolas, monospace;")
+        vbox.addWidget(self.features_label)
+
+        # Numbers
+        box, vbox = self._group(col, "Design numbers", QtWidgets.QVBoxLayout)
+        self.stats = QtWidgets.QLabel()
+        self.stats.setStyleSheet("font-family: Consolas, monospace;")
+        self.stats.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        vbox.addWidget(self.stats)
+
+        # Build
+        box, vbox = self._group(col, "Effect build (hot reload)", QtWidgets.QVBoxLayout)
+        self.build_status = QtWidgets.QLabel(wordWrap=True)
+        self.build_errors = QtWidgets.QPlainTextEdit(readOnly=True)
+        self.build_errors.setStyleSheet("font-family: Consolas, monospace; color: #e66")
+        self.build_errors.setMinimumHeight(160)
+        self.build_errors.hide()
+        vbox.addWidget(self.build_status)
+        vbox.addWidget(self.build_errors)
+        col.addStretch()
+
+        self._exposure_changed(self.exposure.value())
+
+    def _group(self, parent_layout, title, layout_type=QtWidgets.QFormLayout):
+        box = QtWidgets.QGroupBox(title)
+        inner = layout_type(box)
+        parent_layout.addWidget(box)
+        return box, inner
+
+    @staticmethod
+    def _spin(lo, hi, decimals, step=1.0):
+        spin = QtWidgets.QDoubleSpinBox()
+        spin.setRange(lo, hi)
+        spin.setDecimals(decimals)
+        spin.setSingleStep(step)
+        return spin
+
+    @staticmethod
+    def _with_label(widget, label):
+        holder = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        label.setFixedWidth(55)
+        row.addWidget(widget)
+        row.addWidget(label)
+        return holder
+
+    @staticmethod
+    def _with_widget(widget, extra):
+        holder = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(widget, 1)
+        row.addWidget(extra)
+        return holder
+
+    def _field(self, form, key, label, widget):
+        self.fields[key] = widget
+        form.addRow(label, widget)
+        if isinstance(widget, QtWidgets.QDoubleSpinBox):
+            widget.valueChanged.connect(self._form_changed)
+        elif isinstance(widget, QtWidgets.QCheckBox):
+            widget.toggled.connect(self._form_changed)
+        elif isinstance(widget, QtWidgets.QComboBox):
+            widget.currentIndexChanged.connect(self._form_changed)
+        elif isinstance(widget, QtWidgets.QLineEdit):
+            widget.textChanged.connect(self._form_changed)
+
+    # ---------------------------------------------------------------- layout
+    def _refresh_layout_list(self):
+        self.layout_combo.blockSignals(True)
+        self.layout_combo.clear()
+        self.layout_files = sorted(layouts.LAYOUT_DIR.glob("*.json"))
+        self.layout_combo.addItems([p.name for p in self.layout_files])
+        if self.layout_path in self.layout_files:
+            self.layout_combo.setCurrentIndex(self.layout_files.index(self.layout_path))
+        self.layout_combo.blockSignals(False)
+
+    def _load_layout_into_form(self):
+        lay, f = self.layout, self.fields
+        for w in f.values():
+            w.blockSignals(True)
+        f["name"].setText(lay["name"])
+        f["room_w"].setValue(lay["room_cm"][0])
+        f["room_h"].setValue(lay["room_cm"][1])
+        for key in ("strip_count", "strip_length_m", "leds_per_m", "spacing_cm", "outputs", "watts_per_led", "volts"):
+            f[key].setValue(lay[key])
+        f["axis"].setCurrentText(lay["axis"])
+        f["serpentine"].setChecked(lay["serpentine"])
+        f["diffuser_enabled"].setChecked(lay["diffuser"]["enabled"])
+        f["depth_cm"].setValue(lay["diffuser"]["depth_cm"])
+        f["blur_cm"].setValue(lay["diffuser"]["blur_cm"])
+        for w in f.values():
+            w.blockSignals(False)
+
+    def _form_changed(self, *_):
+        lay, f = self.layout, self.fields
+        lay["name"] = f["name"].text()
+        lay["room_cm"] = [f["room_w"].value(), f["room_h"].value()]
+        for key in ("strip_count", "leds_per_m", "outputs"):
+            lay[key] = int(f[key].value())
+        for key in ("strip_length_m", "spacing_cm", "watts_per_led", "volts"):
+            lay[key] = f[key].value()
+        lay["axis"] = f["axis"].currentText()
+        lay["serpentine"] = f["serpentine"].isChecked()
+        lay["diffuser"] = {"enabled": f["diffuser_enabled"].isChecked(), "depth_cm": f["depth_cm"].value(),
+                           "blur_cm": f["blur_cm"].value()}
+        self.apply_timer.start()
+
+    def _layout_chosen(self, index):
+        self.layout_path = self.layout_files[index]
+        self.layout = layouts.load(self.layout_path)
+        self._load_layout_into_form()
+        self.apply_layout()
+
+    def _save_layout(self, path):
+        layouts.save(path, self.layout)
+        self.layout_path = pathlib.Path(path).resolve()
+        self._refresh_layout_list()
+        self.statusBar().showMessage(f"Saved {self.layout_path.name}", 4000)
+
+    def _save_layout_as(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save layout", str(layouts.LAYOUT_DIR), "Layout (*.json)")
+        if path:
+            self._save_layout(path)
+
+    def apply_layout(self):
+        if not self.engine:
+            return
+        lay = self.layout
+        try:
+            self.led_count = self.engine.set_grid(layouts.grid_config(lay))
+        except ValueError as e:
+            self.statusBar().showMessage(str(e), 5000)
+            return
+        self.xy, self.strip_of, self.output_of = self.engine.led_info()
+        d = lay["diffuser"]
+        self.renderer.configure(self.xy, layouts.pitch_cm(lay), lay["spacing_cm"], d["enabled"], d["depth_cm"],
+                                d["blur_cm"])
+        w, h = lay["room_cm"]
+        self.room_outline.setData([0, w, w, 0, 0], [0, 0, h, h, 0])
+        n = layouts.leds_per_strip(lay)
+        starts = self.xy[0::n]
+        ends = self.xy[n - 1::n]
+        pairs = np.empty((2 * len(starts), 2), np.float32)
+        pairs[0::2], pairs[1::2] = starts, ends
+        self.strip_lines.setData(pairs[:, 0], pairs[:, 1])
+        self.plot.setRange(xRange=(0, w), yRange=(0, h), padding=0.03)
+        self.history.clear()
+
+    def _update_overlay_visibility(self, visible):
+        self.room_outline.setVisible(visible)
+        self.strip_lines.setVisible(visible)
+
+    def _exposure_changed(self, value):
+        self.exposure_value = 2 ** (value / 100)
+        self.exposure_label.setText(f"x{self.exposure_value:.2f}")
+
+    # ---------------------------------------------------------------- effects / engine
+    def _first_build(self):
+        self.build_status.setText("Building effects...")
+        QtWidgets.QApplication.processEvents()
+        native.remove_stale_builds()
+        self.source_mtime = native.newest_source_mtime()
+        started = time.perf_counter()
+        try:
+            path, warnings = native.build()
+        except native.BuildError as e:
+            self._show_build_error(str(e))
+            return
+        self._install_engine(path, warnings, time.perf_counter() - started)
+
+    def check_sources_changed(self):
+        if self.build_result is not None:
+            result, self.build_result = self.build_result, None
+            self.building = False
+            if isinstance(result, native.BuildError):
+                self._show_build_error(str(result))
+            else:
+                self._install_engine(*result)
+            return
+        if self.building:
+            return
+        mtime = native.newest_source_mtime()
+        if mtime <= self.source_mtime:
+            return
+        self.source_mtime = mtime
+        self.building = True
+        self.build_status.setText("Source changed; rebuilding...")
+
+        def work():
+            started = time.perf_counter()
+            try:
+                path, warnings = native.build()
+                self.build_result = (path, warnings, time.perf_counter() - started)
+            except native.BuildError as e:
+                self.build_result = e
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_build_error(self, message):
+        running = "previous build still running" if self.engine else "no effects loaded"
+        self.build_status.setText(f"<b style='color:#e66'>Build failed</b> ({running})")
+        self.build_errors.setPlainText(message)
+        self.build_errors.show()
+
+    def _install_engine(self, path, warnings, seconds):
+        try:
+            engine = native.Engine(path)
+        except (OSError, native.BuildError) as e:
+            self._show_build_error(f"Could not load {path.name}: {e}")
+            return
+        old, self.engine = self.engine, engine
+        names = [name for name, _ in engine.effects()]
+        self.effects = engine.effects()
+        self.effect_combo.blockSignals(True)
+        self.effect_combo.clear()
+        self.effect_combo.addItems(names)
+        self.effect_combo.blockSignals(False)
+        self.apply_layout()
+        index = names.index(self.effect_name) if self.effect_name in names else 0
+        self._select_effect(index)
+        if old:
+            old.close()
+        stamp = datetime.datetime.now().strftime("%H:%M:%S")
+        self.build_status.setText(f"Loaded build from {stamp} ({seconds:.1f} s)"
+                                  + (" with warnings" if warnings else ""))
+        self.build_errors.setPlainText(warnings)
+        self.build_errors.setVisible(bool(warnings))
+
+    def _effect_chosen(self, index):
+        self._select_effect(index)
+
+    def _select_effect(self, index):
+        self.engine.select_effect(index)
+        self.effect_name, description = self.effects[index]
+        self.effect_combo.setCurrentIndex(index)
+        self.effect_description.setText(description)
+        memory = self.param_memory[self.effect_name]
+        for k, info in enumerate(self.engine.params()):
+            if info["name"] in memory:
+                self.engine.set_param(k, memory[info["name"]])
+        self._rebuild_param_controls()
+        self._refresh_presets()
+
+    def _rebuild_param_controls(self):
+        while self.param_form.rowCount() > self.param_rows_start:
+            self.param_form.removeRow(self.param_rows_start)
+        for k, info in enumerate(self.engine.params()):
+            control = ParamControl(k, info)
+            control.changed.connect(self._param_changed)
+            label = QtWidgets.QLabel(info["name"])
+            label.setToolTip(info["description"])
+            self.param_form.addRow(label, control)
+
+    def _param_changed(self, index, value):
+        applied = self.engine.set_param(index, value)
+        name = self.engine.params()[index]["name"]
+        self.param_memory[self.effect_name][name] = applied
+
+    # ---------------------------------------------------------------- presets
+    def _refresh_presets(self):
+        self.presets = presets.list_for(self.effect_name)
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItem("(current settings)")
+        self.preset_combo.addItems([p["name"] for p in self.presets])
+        self.preset_combo.blockSignals(False)
+
+    def _preset_chosen(self, index):
+        if index == 0:
+            return
+        preset = self.presets[index - 1]
+        by_name = {info["name"]: k for k, info in enumerate(self.engine.params())}
+        skipped = []
+        for name, value in preset["params"].items():
+            if name in by_name:
+                self.param_memory[self.effect_name][name] = self.engine.set_param(by_name[name], value)
+            else:
+                skipped.append(name)
+        self._rebuild_param_controls()
+        note = f" (ignored unknown: {', '.join(skipped)})" if skipped else ""
+        self.statusBar().showMessage(f"Loaded preset '{preset['name']}'{note}", 5000)
+
+    def _save_preset(self):
+        name, ok = QtWidgets.QInputDialog.getText(self, "Save preset", f"Preset name for {self.effect_name}:")
+        if not ok or not name.strip():
+            return
+        values = {info["name"]: info["value"] for info in self.engine.params()}
+        path = presets.save(self.effect_name, name.strip(), values)
+        self._refresh_presets()
+        self.preset_combo.setCurrentIndex(1 + [p["name"] for p in self.presets].index(name.strip()))
+        self.statusBar().showMessage(f"Saved {path.relative_to(ROOT)}", 5000)
+
+    # ---------------------------------------------------------------- audio source
+    def _source_chosen(self, index):
+        if index < len(SOURCE_KEYS):
+            self._set_source(SOURCE_KEYS[index])
+        else:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", str(RECORDINGS), "Recording (*.npz)")
+            if path:
+                self._set_source(path)
+            else:
+                self._sync_source_combo()
+
+    def _set_source(self, spec):
+        try:
+            if spec == "synthetic":
+                new = sources.SyntheticSource()
+            elif spec == "teensy":
+                new = sources.TeensySource()
+            elif spec == "pc":
+                new = sources.PcAudioSource()
+            else:
+                new = sources.RecordingSource(spec)
+        except (Exception, SystemExit) as e:  # find_port() exits when no Teensy is attached
+            QtWidgets.QMessageBox.warning(self, "Audio source", f"Could not open {spec}: {e}")
+            self._sync_source_combo()
+            return
+        self.source.close()
+        self.source = new
+        self._sync_source_combo()
+        self._build_dsp_controls()
+
+    def _sync_source_combo(self):
+        kinds = {sources.SyntheticSource: 0, sources.TeensySource: 1, sources.PcAudioSource: 2}
+        self.source_combo.setCurrentIndex(kinds.get(type(self.source), len(SOURCE_KEYS)))
+        is_teensy = isinstance(self.source, sources.TeensySource)
+        self.record_button.setEnabled(is_teensy)
+        self.record_button.setText("Start recording")
+
+    def _build_dsp_controls(self):
+        while self.dsp_form.rowCount():
+            self.dsp_form.removeRow(0)
+        if not isinstance(self.source, sources.PcAudioSource):
+            self.dsp_box.hide()
+            return
+        processor = self.source.processor
+        note = QtWidgets.QLabel(f"{self.source.device_name}, {processor.fs:.0f} Hz. A reference: no analog front end "
+                                "or ADC, levels relative to digital full scale. Same defaults as the Teensy.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #888")
+        self.dsp_form.addRow(note)
+        for k, (name, (lo, hi, step, description)) in enumerate(dsp.PARAM_INFO.items()):
+            info = dict(name=name, description=description, value=processor.params[name], min=lo, max=hi, step=step)
+            control = ParamControl(k, info)
+            control.changed.connect(lambda _, value, name=name: self._dsp_param_changed(name, value))
+            label = QtWidgets.QLabel(name)
+            label.setToolTip(description)
+            self.dsp_form.addRow(label, control)
+        self.dsp_box.show()
+
+    def _dsp_param_changed(self, name, value):
+        with self.source._lock:  # the capture callback runs the processor on another thread
+            self.source.processor.set_param(name, value)
+
+    def _toggle_recording(self):
+        if self.record_button.text() == "Start recording":
+            self.source.start_recording()
+            self.record_button.setText("Stop and save recording")
+            return
+        RECORDINGS.mkdir(exist_ok=True)
+        path = RECORDINGS / f"rec_{datetime.datetime.now():%Y%m%d_%H%M%S}.npz"
+        count = self.source.stop_recording(path)
+        self.record_button.setText("Start recording")
+        self.statusBar().showMessage(f"Saved {count} frames to {path.relative_to(ROOT)}", 6000)
+
+    # ---------------------------------------------------------------- frame loop
+    def tick(self):
+        if not self.engine or not hasattr(self, "xy"):
+            return
+        now = time.perf_counter()
+        t, dt = now - self.t0, now - self.last_tick
+        self.last_tick = now
+        left, right, ref = self.source.frame(t)
+        rgb = self.engine.render(t, dt, left, right, ref, self.brightness.value() / 100)
+
+        lay = self.layout
+        duty = rgb.sum(axis=1) / (3 * 255.0)
+        watts = float(duty.sum()) * lay["watts_per_led"]
+        line_amps = np.bincount(self.output_of, weights=duty, minlength=lay["outputs"]) * lay["watts_per_led"] / lay["volts"]
+        self.history.append((now, watts, float(line_amps.max())))
+        while self.history and now - self.history[0][0] > HISTORY_S:
+            self.history.popleft()
+
+        img = self.renderer.render(rgb, self.exposure_value)
+        self.image.setImage(img, autoLevels=False, levels=(0, 255))
+        self.image.setRect(QtCore.QRectF(*self.renderer.rect))
+
+        features = self.engine.features()
+        if features["onset"]:
+            self.onset_flash = now
+        if features["bass_hit"]:
+            self.bass_flash = now
+        if self.frames % 3 == 0:
+            self._update_features(features, now)
+
+        self.frames += 1
+        if now - self.fps_mark[0] >= 0.5:
+            self.fps = (self.frames - self.fps_mark[1]) / (now - self.fps_mark[0])
+            self.fps_mark = (now, self.frames)
+            self._update_stats(watts, line_amps)
+
+    def _update_features(self, f, now):
+        def bar(value, width=20):
+            filled = int(round(np.clip(value, 0, 1) * width))
+            return "#" * filled + "." * (width - filled)
+
+        def rise(value):
+            return f"{value:+.2f}"
+
+        onset_lit = now - self.onset_flash < 0.15
+        bass_lit = now - self.bass_flash < 0.15
+        self.features_label.setText("\n".join([
+            f"level   {bar(f['level'])} {f['level']:.2f}",
+            f"bass    {bar(f['bass'])} {f['bass']:.2f}  rise {rise(f['bass_rise'])}",
+            f"mid     {bar(f['mid'])} {f['mid']:.2f}  rise {rise(f['mid_rise'])}",
+            f"treble  {bar(f['treble'])} {f['treble']:.2f}  rise {rise(f['treble_rise'])}",
+            f"flux    {bar(f['total_flux'] * 5)} {f['total_flux']:.3f}",
+            f"onset     {'[HIT]' if onset_lit else '[   ]'}  {f['seconds_since_onset']:.2f} s ago",
+            f"bass hit  {'[HIT]' if bass_lit else '[   ]'}  {f['seconds_since_bass_hit']:.2f} s ago",
+        ]))
+
+    def _update_stats(self, watts, line_amps):
+        lay = self.layout
+        n = self.led_count
+        per_strip = layouts.leds_per_strip(lay)
+        pitch = layouts.pitch_cm(lay)
+        span_x = np.ptp(self.xy[:, 0]) + (pitch if lay["axis"] == "horizontal" else 0)
+        span_y = np.ptp(self.xy[:, 1]) + (pitch if lay["axis"] == "vertical" else 0)
+        counts = np.bincount(self.output_of, minlength=lay["outputs"])
+        timing = layouts.data_timing(counts)
+        slowest = max(timing, key=lambda row: row[1])
+        rate_note = slowest[2] < ANALYZER_FPS
+        full_w = n * lay["watts_per_led"]
+        volts = lay["volts"]
+        hist = np.array([(w, a) for _, w, a in self.history]) if self.history else np.zeros((1, 2))
+        source = self.source.name if len(self.source.name) <= 40 else self.source.name[:37] + "..."
+        lines = [
+            f"LEDs    {n} = {lay['strip_count']} strips x {per_strip}, pitch {pitch:.1f} cm",
+            f"Area    {span_x:.0f} x {span_y:.0f} cm (room {lay['room_cm'][0]:.0f} x {lay['room_cm'][1]:.0f})",
+            f"Gap     {lay['spacing_cm']:.1f} cm = {lay['spacing_cm'] / pitch:.1f}x LED pitch",
+            "",
+            f"Data    {lay['outputs']} outputs: {' / '.join(str(c) for c in counts)} LEDs",
+            f"        {slowest[1]:.1f} ms/update = {slowest[2]:.0f}/s max",
+        ]
+        if rate_note:
+            lines.append(f"        below the {ANALYZER_FPS:.0f}/s analyzer rate!")
+        lines += [
+            "",
+            f"Power   full white {full_w:.0f} W, {full_w / volts:.1f} A @ {volts:.0f} V",
+            f"  now   {watts:.1f} W, {watts / volts:.2f} A (busiest line {line_amps.max():.2f} A)",
+            f"  {HISTORY_S:.0f} s  peak {hist[:, 0].max():.1f} W, {hist[:, 0].max() / volts:.2f} A; avg {hist[:, 0].mean():.1f} W",
+            f"        busiest line peak {hist[:, 1].max():.2f} A",
+            "",
+            f"Sim     {self.fps:.0f} frames/s",
+            f"Source  {source}",
+        ]
+        self.stats.setText("\n".join(lines))
+
+    def closeEvent(self, event):
+        self.frame_timer.stop()
+        self.source.close()
+        super().closeEvent(event)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--layout", default=str(DEFAULT_LAYOUT), help="layout JSON file")
+    ap.add_argument("--source", default="synthetic", help="synthetic | teensy | pc | path to a .npz recording")
+    ap.add_argument("--effect", default=None, help="effect name to start with")
+    ap.add_argument("--duration", type=float, help="close after this many seconds")
+    ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
+    args = ap.parse_args()
+
+    app = pg.mkQApp("LightCeiling simulator")
+    window = Simulator(args)
+    window.show()
+    if args.duration:
+        def finish():
+            if args.screenshot:
+                window.grab().save(args.screenshot)
+            print(f"simulator: {window.fps:.0f} frames/s, effect '{window.effect_name}', "
+                  f"build: {window.build_status.text()}")
+            print(window.stats.text())
+            app.quit()
+        QtCore.QTimer.singleShot(int(args.duration * 1000), finish)
+    app.exec()
+
+
+if __name__ == "__main__":
+    main()
