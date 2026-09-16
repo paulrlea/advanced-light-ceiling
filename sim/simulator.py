@@ -428,6 +428,28 @@ class Simulator(QtWidgets.QMainWindow):
         to_panel.setToolTip("Save these values into one of the control panel's three pad slots "
                             "for this effect (Control/presets/)")
         to_panel.clicked.connect(self._save_panel_preset)
+        # Manual strobe (lc::Show overlay; control panel pad A5 / knob K1), first so it's easy to hit
+        self.strobe_check = QtWidgets.QPushButton("Strobe")
+        self.strobe_check.setCheckable(True)
+        self.strobe_check.setToolTip("Full-ceiling flashes over whatever effect is playing (click to toggle)")
+        self.strobe_check.setStyleSheet("QPushButton:checked { background: #e8e8e8; color: #000; font-weight: bold; }")
+        self.strobe_check.toggled.connect(self._strobe_toggled)
+        self.strobe_bpm = QtWidgets.QDoubleSpinBox()
+        self.strobe_bpm.setRange(40, 300)  # lc::Show kMinStrobeBpm..kMaxStrobeBpm
+        self.strobe_bpm.setDecimals(0)
+        self.strobe_bpm.setSingleStep(1)
+        self.strobe_bpm.setValue(128)
+        self.strobe_bpm.setSuffix(" BPM")
+        self.strobe_bpm.setToolTip("Strobe rate; arrows or scroll step 1 BPM, PgUp/PgDn step 10")
+        self.strobe_bpm.valueChanged.connect(self._strobe_bpm_changed)
+        strobe_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(strobe_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.strobe_check)
+        row.addWidget(self.strobe_bpm)
+        row.addStretch(1)
+        form.addRow("", strobe_row)
+
         form.addRow("Effect", self.effect_combo)
         form.addRow("", self.effect_description)
         preset_buttons = QtWidgets.QWidget()
@@ -438,19 +460,6 @@ class Simulator(QtWidgets.QMainWindow):
         preset_row.addWidget(to_panel)
         form.addRow("Preset", preset_buttons)
         form.addRow("Master brightness", self._with_label(self.brightness, self.brightness_label))
-
-        # Manual strobe (lc::Show overlay; control panel pad A5 / knob K1)
-        self.strobe_check = QtWidgets.QCheckBox("on")
-        self.strobe_check.setToolTip("Full-ceiling flashes over whatever effect is playing")
-        self.strobe_check.toggled.connect(self._strobe_toggled)
-        self.strobe_bpm = QtWidgets.QDoubleSpinBox()
-        self.strobe_bpm.setRange(40, 300)
-        self.strobe_bpm.setDecimals(0)
-        self.strobe_bpm.setSingleStep(5)
-        self.strobe_bpm.setValue(128)
-        self.strobe_bpm.setSuffix(" BPM")
-        self.strobe_bpm.valueChanged.connect(self._strobe_bpm_changed)
-        form.addRow("Strobe", self._with_widget(self.strobe_check, self.strobe_bpm))
 
         self.param_form = form
         self.param_rows_start = form.rowCount()

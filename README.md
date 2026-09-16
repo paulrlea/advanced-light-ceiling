@@ -254,7 +254,8 @@ build for the Teensy and for the simulator's DLL.
   matters less and treble detail shows. The loudest band is unchanged, so nothing gets dimmer.
   `Spectrum bars` exposes it as `normalize` / `normalize_time_s` (off by default).
 - **Strobe** (`lc/Show.h`): a manual overlay on top of whatever effect is playing — the whole
-  ceiling flashes white for 15% of each beat and the effect dims to 20% in between, timed from
+  ceiling flashes white for 15% of each beat and is fully off in between (black and white only, the
+  effect doesn't show through), timed from
   `timeS` so it matches at any frame rate. The control panel holds pad A5 and sets the rate with
   knob K1. **Safety:** flashing light can trigger photosensitive reactions, so the rate is clamped
   to 40-300 BPM (5 Hz) and it is only ever a held control.

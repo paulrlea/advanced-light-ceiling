@@ -26,8 +26,8 @@ class Show {
   const AudioFeatures& features() const { return analyzer_.features(); }
 
   // Manual strobe: an overlay on whatever effect is playing (control panel pad A5 / knob K1).
-  // While on, the whole ceiling flashes white for kStrobeDuty of each beat and the effect is
-  // dimmed to kStrobeBetween in between. Timing comes from the frame's timeS, so it looks the
+  // While on, the whole ceiling is pure black and white: white for kStrobeDuty of each beat and
+  // off in between, with none of the effect showing through. Timing comes from the frame's timeS, so it looks the
   // same at any frame rate.
   //
   // SAFETY: flashing light can trigger photosensitive reactions. The rate is clamped to
@@ -37,7 +37,6 @@ class Show {
   static constexpr float kMaxStrobeBpm = 300.0f;
   static constexpr float kDefaultStrobeBpm = 128.0f;  // matches the control panel's catalog
   static constexpr float kStrobeDuty = 0.15f;     // fraction of each beat that is lit
-  static constexpr float kStrobeBetween = 0.2f;   // how much of the effect shows between flashes
 
   void setStrobe(bool on) { strobe_ = on; }
   void setStrobeBpm(float bpm) { strobeBpm_ = clampf(bpm, kMinStrobeBpm, kMaxStrobeBpm); }

@@ -144,7 +144,7 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 ## Things that run around your effect
 
 - **Master brightness** scales everything after you, so design at full brightness.
-- **The strobe overlay** (`lc::Show`) can flash the whole ceiling over whatever is playing, held
+- **The strobe overlay** (`lc::Show`) replaces your output with pure white flashes and black, held
   from the control panel's pad A5. You don't implement or handle it; just don't rely on your
   output being the last word on what the LEDs show.
 

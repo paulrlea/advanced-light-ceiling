@@ -194,14 +194,15 @@ overlay in `lc::Show` (`effects/src/lc/Show.h`), so the simulator runs it today 
 gets it for free by driving `Show` — it only has to route the two commands.
 
 - **Where:** after the effect renders, before master brightness, so it works over whatever is playing.
-- **What:** full-ceiling white flash for `kStrobeDuty` (15%) of each beat; the effect shows at
-  `kStrobeBetween` (20%) in between. Both are constants, easy to change once it is seen on real
-  strips. Measured at 120 BPM: 1.8 flashes/s, 16% duty, 255/255 in the flash and 11/255 between.
+- **What:** pure black and white. Full-ceiling white flash for `kStrobeDuty` (15%) of each beat,
+  fully off in between; the effect does not show through while the strobe is held (it keeps
+  running underneath, so it resumes in step on release). The duty is a constant, easy to change
+  once it is seen on real strips.
 - **Timing:** from `timeS`, so it is frame-rate independent (Teensy 86 fps, simulator 55–100).
 - **Safety:** the rate is clamped to `kMinStrobeBpm`–`kMaxStrobeBpm` (40–300 BPM = 5 Hz), which is
   still above the usual 3 Hz photosensitivity guidance; lowering the cap is a one-line change.
   It stays a held control, never automatic.
-- **Alternatives not taken** (both easy from here): flashing in the effect's own colours, or gating
+- **Alternatives not taken** (all easy from here): flashing in the effect's own colours, letting a dimmed effect show between flashes (the first version did, at 20%), or gating
   the effect's output instead of overwriting it.
 
 ### Behaviour the panel owns, and the ceiling must not duplicate
