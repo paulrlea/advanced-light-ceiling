@@ -61,6 +61,7 @@ Control/panel/
   panel_check.py headless checks: replays Control/fixtures/, then drives the model
   simlink_check.py  end-to-end check: starts the simulator and drives it through SimLink
   reconnect_check.py  a link and a controller that vanish and return
+  keys_check.py     the keyboard fallback, driven headless (offscreen Qt)
 Control/deploy/      systemd unit, watchdog and how to install them
 ```
 
@@ -76,9 +77,20 @@ python Control/panel/main.py --link sim                              #   drive t
 # across machines: simulator with --control-host 0.0.0.0, panel with --link sim --host <pc-ip>
 ```
 
-Without the controller: keys 1-8 turn that knob up (Shift for down), left/right arrows change
-effect, F1-F3 switch knob pages, Esc quits. `--stress HZ` feeds synthetic knob events for
-performance checks.
+**Keyboard fallback.** Every control has a key, so the panel stays usable with the MPK unplugged
+(and the message lane says so when no controller is connected):
+
+| Keys | Control |
+|---|---|
+| `←` `→` | Pick a knob; the chosen cell is outlined |
+| `↑` `↓` | Adjust it — one detent, or ten with Shift |
+| `1`–`8` | Bank A pads, including hold-to-strobe on `5` |
+| `q w e r t y u i` | Bank B pads, holds included (preset save, state save) |
+| `z` `x` | Previous / next effect |
+| `c` `v` | Brightness boost / dim, while held |
+| `Esc` | Quit |
+
+`--stress HZ` feeds synthetic knob events for performance checks.
 
 ## Control mapping (*proposed*)
 

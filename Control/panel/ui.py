@@ -161,7 +161,7 @@ class StatusStrip(Section):
             text(p, QtCore.QRectF(x, 0, w, h), caption, "DIM", cap_font)
             x += w
             val_font = font(12, 700)
-            room = max(s(80), self.width() * 0.32 - x)
+            room = max(s(80), self.width() * 0.44 - x)
             w = min(room, QtGui.QFontMetrics(val_font).horizontalAdvance(value.upper()) + s(24))
             text_fit(p, QtCore.QRectF(x, 0, w, h), value.upper(), "INK", 12, 700)
             x += w
@@ -273,6 +273,9 @@ class KnobCell(Section):
         fill(p, self.rect(), "STROBE_CELL" if reserved else ("CELL_HOT" if hot else "BG"))
         fill(p, QtCore.QRectF(self.width() - s(2), 0, s(2), self.height()), "RULE_IN")
         fill(p, QtCore.QRectF(0, self.height() - s(2), self.width(), s(2)), "RULE_IN")
+        if m.selected_knob == self.index:       # keyboard fallback: the arrows drive this one
+            p.setPen(QtGui.QPen(COLOR["DIM"], s(2)))
+            p.drawRect(self.rect().adjusted(int(s(1)), int(s(1)), int(-s(3)), int(-s(3))))
 
         pad = s(12)
         inner_w = self.width() - 2 * pad - s(2)
@@ -433,6 +436,10 @@ class KeyStrip(Section):
 class MessageLane(Section):
     """One line: the armed countdown, the last message, or a dormant reminder."""
 
+    def __init__(self, model, controller_present=lambda: True):
+        super().__init__(model)
+        self.controller_present = controller_present
+
     def paintEvent(self, _):
         m = self.model
         p = QtGui.QPainter(self)
@@ -443,8 +450,10 @@ class MessageLane(Section):
         remaining = m.arm_remaining()
         fresh = m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S
         if remaining is None and not fresh:
-            text_fit(p, QtCore.QRectF(pad, 0, self.width() - 2 * pad, h),
-                     "MESSAGES · K1 STROBE RATE AND PAD A5 STROBE ARE LIVE ON EVERY PAGE",
+            dormant = ("MESSAGES · K1 STROBE RATE AND PAD A5 STROBE ARE LIVE ON EVERY PAGE"
+                       if self.controller_present() else
+                       "NO CONTROLLER · KEYS: ←→ PICK KNOB, ↑↓ ADJUST, 1-8 BANK A, QWERTYUI BANK B")
+            text_fit(p, QtCore.QRectF(pad, 0, self.width() - 2 * pad, h), dormant,
                      "DIM", 11.5, 600, 0.06, floor=0.85)
             return
         square = QtCore.QRectF(pad, (h - s(8)) / 2, s(8), s(8))
@@ -523,7 +532,7 @@ class PanelWindow(QtWidgets.QWidget):
         self.knobs = [KnobCell(model, i) for i in range(8)]
         self.preview = PreviewPane(model)
         self.keys = KeyStrip(model)
-        self.lane = MessageLane(model)
+        self.lane = MessageLane(model, lambda: midi_status()[0])
         self.joy = JoyRow(model)
 
         left = QtWidgets.QVBoxLayout()
@@ -692,24 +701,57 @@ class PanelWindow(QtWidgets.QWidget):
         elif m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S + 0.3:
             self.lane.update()
 
-    # Keyboard stand-ins, so the panel can be driven without the controller.
+    # ---------------------------------------------------------------- keyboard fallback
+    # Every control has a key, so the panel is usable with no MPK attached (or while it is
+    # unplugged). Hold-type controls follow key press and release, ignoring auto-repeat.
+    BANK_A_KEYS = "12345678"
+    BANK_B_KEYS = "qwertyui"
+    JOY_KEYS = {QtCore.Qt.Key.Key_Z: "left", QtCore.Qt.Key.Key_X: "right",
+                QtCore.Qt.Key.Key_C: "up", QtCore.Qt.Key.Key_V: "down"}
+
     def keyPressEvent(self, event):
-        from midi_in import Knob, Pad
-        key = event.key()
-        step = -1 if event.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier else 1
+        from midi_in import Joy, Knob
+        if event.isAutoRepeat() and event.key() in self.JOY_KEYS:
+            return                                  # holds must not retrigger
+        key, model = event.key(), self.model
+        step = 10 if event.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier else 1
+
         if key == QtCore.Qt.Key.Key_Escape:
             self.close()
-        elif QtCore.Qt.Key.Key_1 <= key <= QtCore.Qt.Key.Key_8:
-            self.model.apply(Knob(key - QtCore.Qt.Key.Key_1, step))
-        elif key == QtCore.Qt.Key.Key_Right:
-            self.model.select_effect(self.model.effect_index + 1)
         elif key == QtCore.Qt.Key.Key_Left:
-            self.model.select_effect(self.model.effect_index - 1)
-        elif key in (QtCore.Qt.Key.Key_F1, QtCore.Qt.Key.Key_F2, QtCore.Qt.Key.Key_F3):
-            self.model.set_page(PAGES[key - QtCore.Qt.Key.Key_F1])
-        elif key == QtCore.Qt.Key.Key_Space:
-            self.model.apply(Pad("A", model_mod.STROBE_PAD, True, 100))
-            QtCore.QTimer.singleShot(300, lambda: self.model.apply(
-                Pad("A", model_mod.STROBE_PAD, False, 0)))
+            model.select_knob(-1)
+        elif key == QtCore.Qt.Key.Key_Right:
+            model.select_knob(1)
+        elif key in (QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Down):
+            if model.selected_knob is None:
+                model.select_knob(0)
+            else:
+                model.apply(Knob(model.selected_knob,
+                                 step if key == QtCore.Qt.Key.Key_Up else -step))
+        elif event.text() and event.text() in self.BANK_A_KEYS:
+            self._pad_key("A", self.BANK_A_KEYS.index(event.text()), True)
+        elif event.text() and event.text().lower() in self.BANK_B_KEYS:
+            self._pad_key("B", self.BANK_B_KEYS.index(event.text().lower()), True)
+        elif key in self.JOY_KEYS:
+            model.apply(Joy(self.JOY_KEYS[key], 1.0))
         else:
             super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        from midi_in import Joy
+        if event.isAutoRepeat():
+            return
+        key = event.key()
+        if event.text() and event.text() in self.BANK_A_KEYS:
+            self._pad_key("A", self.BANK_A_KEYS.index(event.text()), False)
+        elif event.text() and event.text().lower() in self.BANK_B_KEYS:
+            self._pad_key("B", self.BANK_B_KEYS.index(event.text().lower()), False)
+        elif key in self.JOY_KEYS:
+            self.model.apply(Joy(self.JOY_KEYS[key], 0.0))
+        else:
+            super().keyReleaseEvent(event)
+
+    def _pad_key(self, bank, index, pressed):
+        """A key behaves exactly like the pad: press and release, so holds still work."""
+        from midi_in import Pad
+        self.model.apply(Pad(bank, index, pressed, 100 if pressed else 0))

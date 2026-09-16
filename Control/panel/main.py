@@ -5,8 +5,11 @@
     python Control/panel/main.py --fullscreen             # on the Potato (QT_QPA_PLATFORM=linuxfb)
     python Control/panel/main.py --duration 5 --screenshot shot.png   # automated check
 
-Keyboard stand-ins when the MPK isn't attached: 1-8 turn that knob up (Shift: down),
-left/right arrows change effect, F1-F3 switch knob pages, Esc quits.
+Keyboard fallback when the MPK isn't attached (every control has a key):
+  left/right  pick a knob        up/down   adjust it (Shift: ten steps)
+  1-8         bank A pads        qwertyui  bank B pads (hold to strobe / save, as on the pads)
+  z x         previous/next      c v       brightness boost/dim while held
+  Esc         quit
 """
 
 import argparse

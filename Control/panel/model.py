@@ -120,6 +120,7 @@ class Model:
         self.toggle_page = 0            # bank B toggle page, when a page has more than four
         self.bank = "A"
         self.last_knob = None           # (index, time) for highlighting
+        self.selected_knob = None       # keyboard fallback: which knob the arrows drive
         self.last_key = None            # (note, velocity, time)
         self.joy = {"left": 0.0, "right": 0.0, "up": 0.0, "down": 0.0}
         self.pads_down = set()
@@ -394,6 +395,7 @@ class Model:
         self.effect_index = index
         self.knob_bank = 0
         self.toggle_page = 0
+        self.selected_knob = None
         self.modified = False
         self._load_preset_names()
         if self.link is not None:
@@ -418,6 +420,17 @@ class Model:
             self.link.set(setting.command, setting.value)
         self.message = "resent the settings after reconnecting"
         self._emit("pads")
+
+    def select_knob(self, delta):
+        """Keyboard fallback: move the arrow keys' target along the eight knobs."""
+        count = len(self.page_settings())
+        if not count:
+            return
+        current = 0 if self.selected_knob is None else self.selected_knob + delta
+        self.selected_knob = current % count
+        setting = self.page_settings()[self.selected_knob]
+        self.message = f"K{self.selected_knob + 1} {setting.name} · {setting.text()}"
+        self._emit("knobs")
 
     def set_page(self, page, bank=0):
         if page in PAGES:
