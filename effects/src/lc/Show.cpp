@@ -10,6 +10,7 @@ bool Show::setGrid(const GridConfig& config) {
     return false;
   }
   colors_.assign(layout_.size(), Rgb{0, 0, 0});
+  if (!colorStarted_) applyColorForEffect();
   if (Effect* e = effect()) e->begin(layout_);
   return true;
 }
@@ -19,9 +20,67 @@ Effect* Show::effect() { return effectAt(effectIndex_); }
 bool Show::selectEffect(uint8_t index) {
   Effect* e = effectAt(index);
   if (!e) return false;
+  // Re-selecting the running effect (a reload, a resent state) leaves the colours alone.
+  const bool changed = index != effectIndex_ || !colorStarted_;
   effectIndex_ = index;
+  if (changed) applyColorForEffect();
   e->begin(layout_);
   return true;
+}
+
+float Show::random01() {
+  // xorshift32: deterministic and identical on every platform
+  rng_ ^= rng_ << 13;
+  rng_ ^= rng_ >> 17;
+  rng_ ^= rng_ << 5;
+  return (rng_ >> 8) / 16777216.0f;
+}
+
+void Show::showPalette(uint8_t index) {
+  if (index >= kPaletteCount) index = kDefaultPalette;
+  if (!colorStarted_) {
+    blended_ = paletteAt(index);
+    fadeT_ = 1.0f;
+  } else if (index != activePalette_) {
+    fadeFrom_ = blended_;  // fade from what is on the ceiling, even if that is mid-fade
+    fadeT_ = 0.0f;
+  }
+  activePalette_ = index;
+  colorStarted_ = true;
+}
+
+void Show::applyColorForEffect() {
+  Effect* e = effect();
+  const int8_t signature = e ? e->signaturePalette() : kNoPalette;
+  uint8_t next = globalPalette_;
+  if (colorMode_ == kColorDefaults) {
+    if (signature >= 0 && signature < kPaletteCount) next = static_cast<uint8_t>(signature);
+  } else if (colorMode_ == kColorRandom && colorStarted_) {
+    // A multi-colour palette other than the one showing.
+    const bool showingMulti = activePalette_ < kMultiPaletteCount;
+    uint8_t pick = static_cast<uint8_t>(random01() * (showingMulti ? kMultiPaletteCount - 1 : kMultiPaletteCount));
+    if (showingMulti && pick >= activePalette_) pick++;
+    if (pick >= kMultiPaletteCount) pick = kMultiPaletteCount - 1;
+    globalPalette_ = next = pick;
+  }
+  showPalette(next);
+}
+
+void Show::setPalette(uint8_t index) {
+  if (index >= kPaletteCount) return;
+  globalPalette_ = index;
+  cycleElapsedS_ = 0;
+  showPalette(index);
+}
+
+void Show::setTrigger(bool down, float velocity) {
+  if (down) {
+    pendingPress_ = true;
+    triggerVelocity_ = clamp01(velocity);
+  } else if (triggerHeld_) {
+    pendingRelease_ = true;
+  }
+  triggerHeld_ = down;
 }
 
 void Show::pushAudio(const AudioFrame& audio, float dtS) {
@@ -49,14 +108,36 @@ void Show::render(double timeS, float dtS, float brightness, uint8_t* bytes) {
   frameFeatures_.secondsSinceOnset += audioAgeS_;
   frameFeatures_.secondsSinceBassHit += audioAgeS_;
 
+  if (colorMode_ == kColorCycle) {
+    cycleElapsedS_ += dtS;
+    if (cycleElapsedS_ >= cycleS_) {
+      cycleElapsedS_ = 0;
+      globalPalette_ = globalPalette_ + 1 < kMultiPaletteCount ? globalPalette_ + 1 : 0;
+      showPalette(globalPalette_);
+    }
+  }
+  if (fadeT_ < 1.0f) {
+    fadeT_ = clamp01(fadeT_ + dtS / kPaletteFadeS);
+    // Smoothstep, so the blend neither starts nor stops abruptly.
+    blendPalettes(fadeFrom_, paletteAt(activePalette_), fadeT_ * fadeT_ * (3.0f - 2.0f * fadeT_), blended_);
+  } else {
+    blended_ = paletteAt(activePalette_);
+  }
+
   ctx_.timeS = timeS;
   ctx_.dtS = dtS;
   ctx_.frame++;
   ctx_.audioFresh = audioFresh_;
   ctx_.audioAgeS = audioAgeS_;
+  ctx_.palette = &blended_;
+  ctx_.triggerPressed = pendingPress_;
+  ctx_.triggerReleased = pendingRelease_;
+  ctx_.triggerHeld = triggerHeld_;
+  ctx_.triggerVelocity = triggerVelocity_;
   effect()->render(layout_, audio_, frameFeatures_, ctx_, colors_.data());
   pendingOnset_ = pendingBassHit_ = audioFresh_ = false;
   pendingOnsetStrength_ = 0;
+  pendingPress_ = pendingRelease_ = false;
 
   if (!strobe_) {
     flashing_ = false;

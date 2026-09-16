@@ -30,7 +30,7 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 5; }
+LC_API int lc_api_version(void) { return 6; }
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
@@ -69,6 +69,23 @@ LC_API int lc_effect_count(void) { return lc::effectCount(); }
 LC_API const char* lc_effect_name(int i) { return i >= 0 && i < lc::effectCount() ? lc::effectAt(i)->name() : ""; }
 LC_API const char* lc_effect_description(int i) {
   return i >= 0 && i < lc::effectCount() ? lc::effectAt(i)->description() : "";
+}
+
+// Label of the effect's manual trigger (pad B8), or "" if it has none.
+LC_API const char* lc_effect_trigger_label(int i) {
+  if (i < 0 || i >= lc::effectCount()) return "";
+  const char* label = lc::effectAt(i)->triggerLabel();
+  return label ? label : "";
+}
+
+// Index of the palette the effect is designed around, or -1 if it follows the global colours.
+LC_API int lc_effect_signature_palette(int i) {
+  return i >= 0 && i < lc::effectCount() ? lc::effectAt(i)->signaturePalette() : -1;
+}
+
+// 1 if the effect is meant to keep glowing with no music (lc::Effect::playsInSilence).
+LC_API int lc_effect_plays_in_silence(int i) {
+  return i >= 0 && i < lc::effectCount() && lc::effectAt(i)->playsInSilence() ? 1 : 0;
 }
 
 LC_API int lc_select_effect(int i) {
@@ -141,6 +158,46 @@ LC_API int lc_strobe(float* out, int capacity) {
   out[2] = show.strobeFlashing() ? 1.0f : 0.0f;
   out[3] = lc::Show::kMinStrobeBpm;
   out[4] = lc::Show::kMaxStrobeBpm;
+  return 5;
+}
+
+// Palettes (lc/Palette.h): count, names, and each one's 16 linear-light colours (48 floats).
+LC_API int lc_palette_count(void) { return lc::paletteCount(); }
+LC_API const char* lc_palette_name(int i) { return i >= 0 && i < lc::paletteCount() ? lc::paletteName(i) : ""; }
+LC_API int lc_palette_colors(int i, float* out, int capacity) {
+  if (i < 0 || i >= lc::paletteCount() || capacity < 3 * lc::kPaletteSize) return -1;
+  const lc::Palette& pal = lc::paletteAt(static_cast<uint8_t>(i));
+  for (int k = 0; k < lc::kPaletteSize; k++) {
+    out[3 * k] = pal.colors[k].r;
+    out[3 * k + 1] = pal.colors[k].g;
+    out[3 * k + 2] = pal.colors[k].b;
+  }
+  return lc::kPaletteSize;
+}
+
+// Global colour (see lc::Show): palette choice, mode, cycle time.
+LC_API void lc_set_palette(int i) {
+  if (i >= 0 && i < lc::paletteCount()) show.setPalette(static_cast<uint8_t>(i));
+}
+LC_API void lc_set_color_mode(int mode) {
+  if (mode >= 0 && mode < lc::Show::kColorModeCount) show.setColorMode(static_cast<uint8_t>(mode));
+}
+LC_API float lc_set_color_cycle_s(float seconds) {
+  show.setColorCycleS(seconds);
+  return show.colorCycleS();
+}
+
+// Manual trigger (pad B8): down 1 with a velocity 0-1, then down 0.
+LC_API void lc_set_trigger(int down, float velocity) { show.setTrigger(down != 0, velocity); }
+
+// out: global palette, active palette, colour mode, cycle seconds, trigger held (0/1).
+LC_API int lc_color(float* out, int capacity) {
+  if (capacity < 5) return -1;
+  out[0] = show.palette();
+  out[1] = show.activePalette();
+  out[2] = show.colorMode();
+  out[3] = show.colorCycleS();
+  out[4] = show.triggerHeld() ? 1.0f : 0.0f;
   return 5;
 }
 

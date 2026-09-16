@@ -2,6 +2,7 @@
 
 #include "AudioFeatures.h"
 #include "Layout.h"
+#include "Palette.h"
 #include "Types.h"
 
 namespace lc {
@@ -15,6 +16,18 @@ class Effect {
 
   virtual const char* name() const = 0;
   virtual const char* description() const = 0;
+
+  // A palette this effect is designed around (e.g. kPaletteLava), or kNoPalette to follow the
+  // global colours. lc::Show decides when it applies (see Show::ColorMode).
+  virtual int8_t signaturePalette() const { return kNoPalette; }
+
+  // Short label for the manual trigger pad (e.g. "Drop"), or nullptr if the effect has none.
+  // Effects with a trigger read ctx.triggerPressed / triggerReleased / triggerHeld.
+  virtual const char* triggerLabel() const { return nullptr; }
+
+  // True for effects meant to keep glowing with no music (ambient looks, house lights).
+  // Only changes what sim/effect_check.py expects in silence.
+  virtual bool playsInSilence() const { return false; }
 
   // Called when the effect is selected or the layout changes. Reset state and
   // precompute per-LED data here.
@@ -33,6 +46,7 @@ class Effect {
 
  protected:
   float p(uint8_t i) const { return params_[i].value; }
+  bool on(uint8_t i) const { return params_[i].value >= 0.5f; }
 
  private:
   Param* params_;

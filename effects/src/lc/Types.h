@@ -43,6 +43,8 @@ struct AudioFrame {
   float agcRefDb = -40.0f;
 };
 
+struct Palette;  // lc/Palette.h
+
 struct RenderContext {
   double timeS = 0;  // seconds since start
   float dtS = 0;     // seconds since the previous LED frame
@@ -51,6 +53,17 @@ struct RenderContext {
   // faster. Between audio frames the effect sees the same bands and features again.
   bool audioFresh = false;  // a new audio frame arrived since the previous LED frame
   float audioAgeS = 0;      // seconds since the latest audio frame arrived
+
+  // The colours to use (lc::Show's active palette, mid-fade when it changes). Read it with
+  // paletteOf(ctx), which also works outside Show.
+  const Palette* palette = nullptr;
+
+  // Manual trigger (control panel pad B8), for effects that declare a triggerLabel().
+  // Press and release are each delivered on exactly one LED frame, like onsets.
+  bool triggerPressed = false;
+  bool triggerReleased = false;
+  bool triggerHeld = false;       // the pad is down right now
+  float triggerVelocity = 0;      // 0-1, from the latest press
 };
 
 // A tunable effect parameter. Self-describing so UIs can build controls automatically.

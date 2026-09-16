@@ -39,6 +39,10 @@ uint32_t catalogHash() {
   for (uint8_t e = 0; e < count; e++) {
     Effect* effect = effectAt(e);
     hashText(h, effect->name());
+    // The pad B8 trigger and the signature palette change what the panel shows and sends.
+    hashText(h, effect->triggerLabel() ? effect->triggerLabel() : "");
+    const int8_t signature = effect->signaturePalette();
+    hashBytes(h, &signature, sizeof(signature));
     for (uint8_t i = 0; i < effect->paramCount(); i++) {
       const Param& prm = effect->param(i);
       hashText(h, prm.name);
@@ -48,6 +52,10 @@ uint32_t catalogHash() {
       hashFloat(h, prm.step);
     }
   }
+  // Palettes are chosen by index (`set palette N`), so their order is part of the contract.
+  const uint8_t palettes = paletteCount();
+  hashBytes(h, &palettes, sizeof(palettes));
+  for (uint8_t i = 0; i < palettes; i++) hashText(h, paletteName(i));
   return h;
 }
 

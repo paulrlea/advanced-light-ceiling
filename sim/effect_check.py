@@ -11,6 +11,9 @@ at 250 frames/s (5 data outputs) unless noted:
   after music    silence straight after the music: how long until every LED is dark
   LED rate       the music at 55 / 86 / 250 LED frames/s (1 output, the audio rate, 5 outputs):
                  brightness, onsets and hits should match
+  trigger        effects with a pad B8 trigger: the music again, with the pad pressed at 2 s and
+                 released at 3 s, compared with the same run untouched
+Effects that declare playsInSilence() are expected to glow in silence instead of going dark.
 Also prints render time per frame on this PC (the Teensy is several times slower).
 
 Checks are reported as PASS / WARN; a WARN can be intentional (e.g. a floor glow in silence).
@@ -37,6 +40,8 @@ def main():
     ap.add_argument("--list", action="store_true", help="list effects and their parameters")
     ap.add_argument("--layout", default=None, help="layout JSON (default: the simulator's default layout)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="set a parameter (repeatable)")
+    ap.add_argument("--palette", default=None, help="global palette, by index or name (default: the boot palette)")
+    ap.add_argument("--color-mode", type=int, default=None, help="0 defaults, 1 hold, 2 random, 3 cycle")
     args = ap.parse_args()
     args.layout = args.layout or layouts.default_path()
 
@@ -70,7 +75,18 @@ def run(engine, args):
         print(f"unknown effect '{args.effect}'. Effects: {', '.join(names)}")
         return 2
     index = names.index(args.effect)
+    extras = engine.effect_extras()[index]
+    palette_names = [name for name, _ in engine.palettes()]
+    if args.color_mode is not None:
+        engine.set_color_mode(args.color_mode)
     engine.select_effect(index)
+    if args.palette is not None:
+        chosen = int(args.palette) if args.palette.isdigit() else next(
+            (k for k, n in enumerate(palette_names) if n.lower() == args.palette.lower()), None)
+        if chosen is None or not 0 <= chosen < len(palette_names):
+            print(f"unknown palette '{args.palette}'. Palettes: {', '.join(palette_names)}")
+            return 2
+        engine.set_palette(chosen)
 
     overrides = {}
     for item in args.set:
@@ -87,10 +103,11 @@ def run(engine, args):
     watts_per_led = lay["watts_per_led"]
     silent = np.zeros(NUM_BANDS, np.float32)
 
-    def simulate(seconds, fps, bands, t_start=0.0):
+    def simulate(seconds, fps, bands, t_start=0.0, trigger=None, frames=None):
         """Render `seconds` of LED frames at `fps`, with audio frames pushed at the Teensy's rate as
         they fall due. Columns per LED frame: LEDs with any light, LEDs above 10%, mean brightness
-        0-1 (each LED's brightest channel), watts, onset flag, bass-hit flag."""
+        0-1 (each LED's brightest channel), watts, onset flag, bass-hit flag. `trigger` is (press_s,
+        release_s) for the pad B8 trigger; `frames` collects a copy of every LED frame."""
         dt = 1.0 / fps
         audio_dt = 1.0 / TEENSY_FPS
         next_audio = t_start
@@ -101,7 +118,13 @@ def run(engine, args):
                 left, right, ref = bands(next_audio)
                 engine.push_audio(audio_dt, left, right, ref)
                 next_audio += audio_dt
+            if trigger and trigger[0] <= t < trigger[0] + dt:
+                engine.set_trigger(True, 1.0)
+            if trigger and trigger[1] <= t < trigger[1] + dt:
+                engine.set_trigger(False)
             rgb = engine.render_frame(t, dt, 1.0)
+            if frames is not None:
+                frames.append(rgb.copy())
             f = engine.features()
             peak = rgb.max(axis=1)
             watts = float(rgb.sum()) / (3 * 255) * watts_per_led
@@ -122,6 +145,10 @@ def run(engine, args):
 
     print(f"Effect '{args.effect}' on {lay['name']} ({engine.led_count} LEDs)")
     print(f"params: {param_text}")
+    color = engine.color()
+    print(f"palette: {palette_names[color['active']]}" + (" (signature)" if extras["signature_palette"] >= 0 else "")
+          + (f"; trigger: {extras['trigger']}" if extras["trigger"] else "; no trigger")
+          + ("; plays in silence" if extras["plays_in_silence"] else ""))
     print(f"\n{'':16s} {'brightness %':13s} {'LEDs >10%':12s} {'power W':13s} {'onsets':>6s}  {'bass':>6s}")
     print(f"{'scenario':16s} {'avg / max':13s} {'avg / max':12s} {'avg / peak':13s} {'per s':>6s}  {'hits/s':>6s}")
 
@@ -155,13 +182,43 @@ def run(engine, args):
     micros = (time.perf_counter() - started) / 400 * 1e6
     print(f"\nrender time: {micros:.0f} us/frame on this PC (audio analysis included)")
 
-    checks = [
-        ("dark in silence", quiet[:, 0].max() == 0,
-         f"{quiet[:, 0].max():.0f} LEDs have some light in silence, mean brightness {100 * quiet[:, 2].mean():.1f}% "
-         "(fine if intentional, e.g. a floor glow)"),
-        ("lights up with music", loud[:, 1].max() > 0, "no LED goes above 10% during music"),
-        ("dark within 3 s after music", bool(stays_dark), "still some light 3 s after the music stopped"),
-    ]
+    trigger_change = None
+    if extras["trigger"]:
+        plain, pressed = [], []
+        fresh()
+        simulate(5.0, LED_FPS, SyntheticSource().frame, frames=plain)
+        fresh()
+        data = simulate(5.0, LED_FPS, SyntheticSource().frame, trigger=(2.0, 3.0), frames=pressed)
+        print(row("trigger @2-3 s", data, 5.0))
+        start, stop = int(2.0 * LED_FPS), int(3.5 * LED_FPS)
+        changed = np.array([np.count_nonzero(np.abs(a.astype(int) - b.astype(int)).max(axis=1) > 25)
+                            for a, b in zip(plain[start:stop], pressed[start:stop])])
+        before = max(int(np.abs(a.astype(int) - b.astype(int)).max()) for a, b in zip(plain[:start], pressed[:start]))
+        trigger_change = (int(changed.max()), before)
+        print(f"{'':16s} pressing '{extras['trigger']}' changes up to {changed.max()} LEDs by more than 10% "
+              f"within 1.5 s (difference before the press: {before})")
+
+    if extras["plays_in_silence"]:
+        checks = [
+            ("glows in silence (plays in silence)", quiet[:, 1].max() > 0, "nothing above 10% in silence"),
+            ("lights up with music", loud[:, 1].max() > 0, "no LED goes above 10% during music"),
+        ]
+    else:
+        checks = [
+            ("dark in silence", quiet[:, 0].max() == 0,
+             f"{quiet[:, 0].max():.0f} LEDs have some light in silence, mean brightness {100 * quiet[:, 2].mean():.1f}% "
+             "(fine if intentional, e.g. a floor glow)"),
+            ("lights up with music", loud[:, 1].max() > 0, "no LED goes above 10% during music"),
+            ("dark within 3 s after music", bool(stays_dark), "still some light 3 s after the music stopped"),
+        ]
+    if trigger_change is not None:
+        checks.append(("trigger changes the ceiling", trigger_change[0] >= 10 and trigger_change[1] == 0,
+                       f"{trigger_change[0]} LEDs changed by >10% after the press; "
+                       f"difference {trigger_change[1]} before it (should be 0)"))
+    peak_watts = max(loud[:, 3].max(), quiet[:, 3].max())
+    full_white = engine.led_count * watts_per_led
+    checks.append(("peak power under 80% of full white", peak_watts < 0.8 * full_white,
+                   f"peak {peak_watts:.0f} W of {full_white:.0f} W at full white"))
     level_by_fps = [sweep[f][:, 2].mean() for f in sweep]
     spread = (max(level_by_fps) - min(level_by_fps)) / max(max(level_by_fps), 1e-9)
     checks.append(("similar at 55/86/250 LED frames/s", spread < 0.25,

@@ -20,7 +20,7 @@ CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 5
+API_VERSION = 6
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
@@ -120,6 +120,24 @@ class Engine:
         lib.lc_strobe.argtypes = [p(f), i]
         lib.lc_strobe.restype = i
         lib.lc_catalog_hash.restype = ctypes.c_uint
+        lib.lc_effect_trigger_label.argtypes = [i]
+        lib.lc_effect_trigger_label.restype = c
+        lib.lc_effect_signature_palette.argtypes = [i]
+        lib.lc_effect_signature_palette.restype = i
+        lib.lc_effect_plays_in_silence.argtypes = [i]
+        lib.lc_effect_plays_in_silence.restype = i
+        lib.lc_palette_count.restype = i
+        lib.lc_palette_name.argtypes = [i]
+        lib.lc_palette_name.restype = c
+        lib.lc_palette_colors.argtypes = [i, p(f), i]
+        lib.lc_palette_colors.restype = i
+        lib.lc_set_palette.argtypes = [i]
+        lib.lc_set_color_mode.argtypes = [i]
+        lib.lc_set_color_cycle_s.argtypes = [f]
+        lib.lc_set_color_cycle_s.restype = f
+        lib.lc_set_trigger.argtypes = [i, f]
+        lib.lc_color.argtypes = [p(f), i]
+        lib.lc_color.restype = i
         lib.lc_surface_splat.argtypes = [p(f), i, p(i), p(f), i, i, p(f)]
         lib.lc_surface_tone.argtypes = [p(f), i, f, p(ctypes.c_ubyte), i, p(ctypes.c_ubyte)]
         if lib.lc_api_version() != API_VERSION:
@@ -201,6 +219,44 @@ class Engine:
     def catalog_hash(self):
         """Fingerprint of the effects and parameters in this build (lc::catalogHash)."""
         return int(self._lib.lc_catalog_hash())
+
+    def effect_extras(self):
+        """Per effect: dict(trigger label or "", signature palette index or -1, plays_in_silence)."""
+        return [dict(trigger=self._lib.lc_effect_trigger_label(k).decode(),
+                     signature_palette=self._lib.lc_effect_signature_palette(k),
+                     plays_in_silence=bool(self._lib.lc_effect_plays_in_silence(k)))
+                for k in range(self._lib.lc_effect_count())]
+
+    def palettes(self):
+        """[(name, (16, 3) float32 linear-light colours)] in index order."""
+        out = []
+        for k in range(self._lib.lc_palette_count()):
+            colors = np.zeros(48, np.float32)
+            self._lib.lc_palette_colors(k, _ptr(colors, ctypes.c_float), 48)
+            out.append((self._lib.lc_palette_name(k).decode(), colors.reshape(16, 3)))
+        return out
+
+    def set_palette(self, index):
+        """Choose the global palette; recolours whatever is running (lc::Show::setPalette)."""
+        self._lib.lc_set_palette(int(index))
+
+    def set_color_mode(self, mode):
+        """0 defaults, 1 hold, 2 random, 3 cycle (lc::Show::ColorMode)."""
+        self._lib.lc_set_color_mode(int(mode))
+
+    def set_color_cycle_s(self, seconds):
+        return self._lib.lc_set_color_cycle_s(float(seconds))
+
+    def set_trigger(self, down, velocity=1.0):
+        """Manual trigger (pad B8): press with a velocity 0-1, release with down=False."""
+        self._lib.lc_set_trigger(1 if down else 0, float(velocity))
+
+    def color(self):
+        """dict(palette, active, mode, cycle_s, trigger_held)."""
+        v = np.zeros(5, np.float32)
+        self._lib.lc_color(_ptr(v, ctypes.c_float), 5)
+        return dict(palette=int(v[0]), active=int(v[1]), mode=int(v[2]), cycle_s=float(v[3]),
+                    trigger_held=bool(v[4]))
 
     def set_strobe(self, on):
         """Turn the manual strobe overlay on or off (lc::Show)."""
