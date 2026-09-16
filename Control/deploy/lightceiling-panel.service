@@ -1,0 +1,30 @@
+[Unit]
+Description=LightCeiling control panel
+After=multi-user.target
+
+[Service]
+Type=simple
+User=roof
+WorkingDirectory=/home/roof/LightCeiling
+Environment=QT_QPA_PLATFORM=linuxfb
+ExecStart=/home/roof/panelvenv/bin/python Control/panel/main.py \
+    --link teensy --fullscreen \
+    --log /var/log/lightceiling/panel.log \
+    --heartbeat /run/lightceiling/panel.beat
+
+# Crashes and clean exits both come back. The lights keep running on the Teensy meanwhile, so a
+# restart loop is never dangerous, only noisy.
+Restart=always
+RestartSec=3
+# A panel that is alive but stuck is invisible on a framebuffer (the last frame stays on screen);
+# panel-watchdog.sh watches the heartbeat and restarts this unit when it goes stale.
+
+# The panel needs the framebuffer, the MIDI device and the serial port.
+SupplementaryGroups=video render input audio dialout tty
+RuntimeDirectory=lightceiling
+LogsDirectory=lightceiling
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

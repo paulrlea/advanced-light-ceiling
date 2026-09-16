@@ -405,6 +405,20 @@ class Model:
         self._emit("effect")
         self._emit("preview")
 
+    def resync(self):
+        """Send everything: the selected effect, then every setting's current value.
+
+        Called when a link comes back. Values changed while it was down would otherwise live only
+        on the panel, and the screen would confidently show settings the ceiling never got.
+        """
+        if self.link is None:
+            return
+        self.link.select_effect(self.effect_index)
+        for setting in self.effect.settings + self.sound + self.globals:
+            self.link.set(setting.command, setting.value)
+        self.message = "resent the settings after reconnecting"
+        self._emit("pads")
+
     def set_page(self, page, bank=0):
         if page in PAGES:
             self.page = page

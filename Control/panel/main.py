@@ -12,6 +12,7 @@ left/right arrows change effect, F1-F3 switch knob pages, Esc quits.
 import argparse
 import pathlib
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -21,6 +22,15 @@ import link as link_mod  # noqa: E402
 import midi_in  # noqa: E402
 from model import Model  # noqa: E402
 from ui import PanelWindow  # noqa: E402
+
+
+def _touch(path):
+    """Proof of life for the watchdog: a Qt timer only fires while the event loop is running."""
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(f"{time.time():.0f}\n")
+    except OSError:
+        pass
 
 
 def parse_args():
@@ -36,6 +46,11 @@ def parse_args():
     ap.add_argument("--size", default="1280x720", help="window size, e.g. 1280x720")
     ap.add_argument("--fullscreen", action="store_true")
     ap.add_argument("--duration", type=float, help="close after N seconds (automated checks)")
+    ap.add_argument("--log", metavar="FILE",
+                    help="append timestamped lifecycle lines (start, links, controller, crashes)")
+    ap.add_argument("--heartbeat", metavar="FILE",
+                    help="touch this file every second; a stale one means the panel is stuck "
+                         "(Control/deploy/panel-watchdog.sh restarts it)")
     ap.add_argument("--stress", type=float, metavar="HZ",
                     help="feed synthetic knob events at HZ from a background thread, as a "
                          "stand-in for a joystick flood (performance checks)")
@@ -43,8 +58,34 @@ def parse_args():
     return ap.parse_args()
 
 
+def make_logger(path):
+    """One line per lifecycle event. Without this a dead panel leaves nothing to look at: the
+    framebuffer keeps showing its last frame, so it looks frozen rather than gone."""
+    import datetime
+
+    def log(text):
+        line = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}"
+        print(line, flush=True)
+        if path:
+            try:
+                with open(path, "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+            except OSError:
+                pass
+    return log
+
+
 def main():
     args = parse_args()
+    log = make_logger(args.log)
+    log(f"panel starting: link={args.link} size={args.size} "
+        f"fullscreen={args.fullscreen} pid={__import__('os').getpid()}")
+
+    def on_crash(kind, value, tb):
+        import traceback
+        log("CRASHED: " + "".join(traceback.format_exception(kind, value, tb)).strip())
+        sys.__excepthook__(kind, value, tb)
+    sys.excepthook = on_crash
     try:
         link = link_mod.open_link(args.link, args.port, args.host)
     except OSError as e:
@@ -52,21 +93,31 @@ def main():
         link = link_mod.NullLink()
         link.status = f"no link ({e})"
 
+    log(f"link: {link.status}")
     model = Model(link=link)
+
+    def on_reconnect():
+        log(f"link back: {link.status} — resending the panel's state")
+        model.resync()
+    link.on_reconnect = on_reconnect
 
     app = QtWidgets.QApplication(sys.argv)
     midi = None
     if not args.no_midi:
-        midi = midi_in.MidiInput(model.apply)
+        midi = midi_in.MidiInput(model.apply, on_log=log)
         if not midi.start():
-            print(f"controller: {midi.error}", file=sys.stderr)
+            log(f"controller: {midi.error} (will keep looking)")
 
     def midi_status():
         if midi is None or midi.port is None:
             return False, f"no controller ({midi.error if midi else 'disabled'})"
-        return True, midi.port_name
+        return True, getattr(midi, "open_name", midi.port_name or "MPK mini 3")
 
     window = PanelWindow(model, link, midi_status)
+    if args.heartbeat:
+        beat = QtCore.QTimer(window)
+        beat.timeout.connect(lambda: _touch(args.heartbeat))
+        beat.start(1000)
     width, _, height = args.size.partition("x")
     window.resize(int(width), int(height))
     window.showFullScreen() if args.fullscreen else window.show()
@@ -96,6 +147,7 @@ def main():
         QtCore.QTimer.singleShot(int(args.duration * 1000), app.quit)
 
     code = app.exec()
+    log(f"panel exiting: code {code}")
     if stress is not None:
         stress.set()
     if midi is not None:

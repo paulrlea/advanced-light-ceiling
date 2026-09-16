@@ -7,6 +7,7 @@ no controller attached; see panel_check.py. MidiInput adds the port and a reader
 import json
 import pathlib
 import threading
+import time
 from dataclasses import dataclass
 
 MAP_PATH = pathlib.Path(__file__).resolve().parent / "mpk_map.json"
@@ -129,16 +130,25 @@ class Decoder:
         return [Joy(direction, amount)]
 
 
-class MidiInput:
-    """Opens the controller and calls `on_event` from a reader thread. Optional: the panel runs
-    without a controller attached."""
+RETRY_S = 2.0
 
-    def __init__(self, on_event, mapping=None, port_name=None):
+
+class MidiInput:
+    """Opens the controller and calls `on_event` from a reader thread.
+
+    Keeps trying: the panel starts without the MPK attached, and picks it up whenever it is
+    plugged in (or replugged). A dead reader thread used to look like a dead panel.
+    """
+
+    def __init__(self, on_event, mapping=None, port_name=None, on_log=None):
         self.on_event = on_event
         self.decoder = Decoder(mapping)
         self.port_name = port_name
         self.port = None
         self.error = None
+        self.messages = 0
+        self.last_event_at = None
+        self.log = on_log or (lambda _text: None)
         self._thread = None
         self._stop = threading.Event()
 
@@ -148,8 +158,20 @@ class MidiInput:
         return next((n for n in mido.get_input_names() if substring in n), None)
 
     def start(self):
+        """Starts the reader thread. Returns whether the controller was there right away; the
+        thread keeps looking either way."""
+        self._thread = threading.Thread(target=self._run, daemon=True, name="midi-in")
+        self._thread.start()
+        for _ in range(20):                              # give the first open a moment to report
+            if self.port is not None or self.error is not None:
+                break
+            time.sleep(0.05)
+        return self.port is not None
+
+    def _open(self):
         import mido
-        name = self.port_name or self.find_port(self.decoder.map["device_substring"])
+        wanted = self.port_name or self.decoder.map["device_substring"]
+        name = next((n for n in mido.get_input_names() if wanted in n), None)
         if name is None:
             self.error = "controller not found"
             return False
@@ -158,19 +180,40 @@ class MidiInput:
         except OSError as e:                             # busy (another app holds it on Windows)
             self.error = str(e)
             return False
-        self.port_name = name
-        self._thread = threading.Thread(target=self._run, daemon=True, name="midi-in")
-        self._thread.start()
+        self.error = None
+        self.open_name = name
+        self.log(f"controller opened: {name}")
         return True
 
     def _run(self):
-        for msg in self.port:
+        while not self._stop.is_set():
+            if self.port is None and not self._open():
+                self._stop.wait(RETRY_S)
+                continue
+            try:
+                for msg in self.port:                    # blocks until the port closes
+                    if self._stop.is_set():
+                        return
+                    self.messages += 1
+                    self.last_event_at = time.monotonic()
+                    for event in self.decoder.decode(msg):
+                        self.on_event(event)
+            except (OSError, ValueError) as e:           # unplugged mid-stream
+                self.error = str(e)
             if self._stop.is_set():
                 return
-            for event in self.decoder.decode(msg):
-                self.on_event(event)
+            self.log(f"controller lost: {self.error or 'port closed'}")
+            try:
+                self.port.close()
+            except (OSError, ValueError):
+                pass
+            self.port = None
+            self._stop.wait(RETRY_S)
 
     def close(self):
         self._stop.set()
         if self.port is not None:
-            self.port.close()
+            try:
+                self.port.close()
+            except (OSError, ValueError):
+                pass

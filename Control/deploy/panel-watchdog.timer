@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the LightCeiling panel heartbeat
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

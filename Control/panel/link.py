@@ -11,7 +11,21 @@ import threading
 import time
 
 SEND_HZ = 60
+RETRY_S = 2.0               # wait between reconnection attempts
+# The socket read timeout gates the whole send loop, so it has to be short: at 1 s, a command
+# waited up to a second for the *reply* to the previous one before going out.
+READ_TIMEOUT_S = 0.005
 TEENSY_VID = 0x16C0
+
+
+def _announce(link):
+    """After a reconnect the ceiling may have missed anything set while the link was down, so the
+    panel resends its state. main.py points this at Model.resync."""
+    if link.on_reconnect is not None:
+        try:
+            link.on_reconnect()
+        except Exception:                       # a resync must never kill the link thread
+            pass
 
 
 class Outbox:
@@ -55,6 +69,7 @@ class NullLink:
     name = "none"
 
     def __init__(self, log_size=200):
+        self.on_reconnect = None
         self.log = []
         self.log_size = log_size
         self.values = {}
@@ -106,6 +121,7 @@ class TeensyLink:
         self.replies = []
         self.sent = 0
         self.outbox = Outbox()
+        self.on_reconnect = None                # set by main.py; see _announce
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="teensy-link")
@@ -122,23 +138,57 @@ class TeensyLink:
 
     def _run(self):
         while not self._stop.is_set():
+            if not self.connected and not self._reopen():
+                continue
             for line in self.outbox.take():
                 try:
                     self.serial.write((line + "\n").encode())
                     self.sent += 1
                 except OSError as e:
-                    self.connected = False
-                    self.status = f"serial error: {e}"
-                    return
+                    self._drop(f"serial error: {e}")
+                    break
             try:
-                while self.serial.in_waiting:
+                while self.connected and self.serial.in_waiting:
                     reply = self.serial.readline().decode(errors="replace").strip()
                     if reply:
                         self.replies.append(reply)
                         del self.replies[:-50]
-            except OSError:
-                pass
+            except OSError as e:
+                self._drop(f"serial error: {e}")
             time.sleep(self._interval)
+
+    def _drop(self, why):
+        self.connected = False
+        self.status = why
+        self.outbox.take()                  # stale values must not arrive after a reconnect
+
+    def _reopen(self):
+        """The Teensy comes and goes (reflashing, a pulled cable): find it again and carry on."""
+        import serial
+        from serial.tools import list_ports
+        self._stop.wait(RETRY_S)
+        if self._stop.is_set():
+            return False
+        try:
+            self.serial.close()
+        except OSError:
+            pass
+        ports = [q.device for q in list_ports.comports() if q.vid == TEENSY_VID]
+        port = self.port_name if self.port_name in ports else (ports[0] if ports else None)
+        if port is None:
+            self.status = "no teensy — waiting"
+            return False
+        try:
+            self.serial = serial.Serial(port, timeout=0.2)
+            self.serial.write(b"q")
+        except OSError as e:
+            self.status = f"teensy on {port}: {e}"
+            return False
+        self.port_name = port
+        self.connected = True
+        self.status = f"teensy on {port}"
+        _announce(self)
+        return True
 
     def poll(self):
         out, self.replies = self.replies, []
@@ -155,7 +205,10 @@ class TeensyLink:
 
 class SimLink:
     """The simulator's control socket (sim/control_server.py): the same commands as the Teensy,
-    over TCP, so effect control can be built before the LED firmware exists."""
+    over TCP, so effect control can be built before the LED firmware exists.
+
+    It reconnects on its own. The simulator gets closed and restarted constantly, and a panel
+    that had to be restarted with it looked exactly like a frozen panel."""
 
     name = "sim"
 
@@ -163,13 +216,14 @@ class SimLink:
         import socket
         self.address = (host, port)
         self.socket = socket.create_connection(self.address, timeout=3)
-        self.socket.settimeout(1.0)
+        self.socket.settimeout(READ_TIMEOUT_S)
         self.connected = True
         self.status = f"simulator at {host}:{port}"
         self.replies = []
         self.sent = 0
         self._buffer = b""
         self.outbox = Outbox()
+        self.on_reconnect = None                # set by main.py; see _announce
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="sim-link")
@@ -187,27 +241,57 @@ class SimLink:
     def _run(self):
         import socket
         while not self._stop.is_set():
+            if not self.connected and not self._reconnect():
+                continue
             for line in self.outbox.take():
                 try:
                     self.socket.sendall((line + "\n").encode())
                     self.sent += 1
                 except OSError as e:
-                    self.connected = False
-                    self.status = f"simulator link lost: {e}"
-                    return
+                    self._drop(e)
+                    break
             try:
-                self._buffer += self.socket.recv(4096)
-                while b"\n" in self._buffer:
-                    raw, _, self._buffer = self._buffer.partition(b"\n")
-                    self.replies.append(raw.decode(errors="replace"))
-                    del self.replies[:-50]
+                if self.connected:
+                    chunk = self.socket.recv(4096)
+                    if not chunk:
+                        raise OSError("closed by the simulator")
+                    self._buffer += chunk
+                    while b"\n" in self._buffer:
+                        raw, _, self._buffer = self._buffer.partition(b"\n")
+                        self.replies.append(raw.decode(errors="replace"))
+                        del self.replies[:-50]
             except socket.timeout:
                 pass
             except OSError as e:
-                self.connected = False
-                self.status = f"simulator link lost: {e}"
-                return
+                self._drop(e)
             time.sleep(self._interval)
+
+    def _drop(self, error):
+        self.connected = False
+        self.status = f"simulator link lost: {error}"
+        self._buffer = b""
+        self.outbox.take()
+        try:
+            self.socket.close()
+        except OSError:
+            pass
+
+    def _reconnect(self):
+        import socket
+        self._stop.wait(RETRY_S)
+        if self._stop.is_set():
+            return False
+        host, port = self.address
+        try:
+            self.socket = socket.create_connection(self.address, timeout=2)
+            self.socket.settimeout(READ_TIMEOUT_S)
+        except OSError:
+            self.status = f"simulator at {host}:{port} — reconnecting"
+            return False
+        self.connected = True
+        self.status = f"simulator at {host}:{port}"
+        _announce(self)
+        return True
 
     def poll(self):
         out, self.replies = self.replies, []

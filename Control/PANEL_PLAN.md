@@ -60,6 +60,8 @@ Control/panel/
   mpk_map.json   CC and note numbers, matching CurrentKeyboard.mpkmini3
   panel_check.py headless checks: replays Control/fixtures/, then drives the model
   simlink_check.py  end-to-end check: starts the simulator and drives it through SimLink
+  reconnect_check.py  a link and a controller that vanish and return
+Control/deploy/      systemd unit, watchdog and how to install them
 ```
 
 ```bash
@@ -210,6 +212,30 @@ reserved, so **seven continuous parameters** fit one knob group.
 - **Presets and the preview:** the **panel**.
 - **Replies:** each `set` currently replies with a full `# params:` line. Fine at ≤60 sets per
   second, but a shorter acknowledgement would be welcome.
+
+## Staying alive
+
+A panel that has **died** and a panel that is **stuck** look identical on a framebuffer: `linuxfb`
+leaves the last frame on screen either way. One "the panel stopped responding" turned out to be a
+process that was simply gone, with nothing in its log to say why. Four things address that:
+
+| Layer | What it covers |
+|---|---|
+| **Links reconnect themselves** (`RETRY_S = 2 s`) | The simulator gets restarted constantly, the Teensy gets reflashed and unplugged. Neither should need the panel restarted, and a dead link thread used to be permanent |
+| **The controller reconnects too** | The panel can start with no MPK attached and pick it up when it appears, or after a replug |
+| **`--log FILE`** | Timestamped lifecycle lines: start, link up/down, controller found/lost, and an excepthook that records crashes |
+| **`--heartbeat FILE` + the on-screen pulse** | Both are driven by Qt timers, which only fire while the event loop runs. A stale file tells `deploy/panel-watchdog.sh` to restart the service; the blinking dot in the status strip tells a human the same thing |
+
+**On reconnect the panel resends its state** (`Model.resync`): the selected effect and every
+setting. Anything changed while the link was down would otherwise live only on the panel, and the
+screen would confidently show settings the ceiling never received.
+
+This also turned up a latency bug: `SimLink`'s socket read timeout gated the whole send loop, so
+with a quiet server a command waited up to **1 s** to go out. With a 5 ms read timeout it is ~27 ms,
+which is most of the lag that was noticeable when driving the simulator.
+
+Deployment (`Control/deploy/`): a systemd unit with `Restart=always`, plus a timer that runs the
+heartbeat watchdog every 30 s. Not installed yet.
 
 ## Performance
 

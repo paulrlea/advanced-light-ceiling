@@ -107,6 +107,32 @@ class Section(QtWidgets.QWidget):
         fill(p, self.rect(), "BG")
 
 
+class Pulse(QtWidgets.QWidget):
+    """A dot that blinks once a second, driven by the Qt event loop.
+
+    With linuxfb, a panel that has died leaves its last frame on the screen, so a dead panel and
+    a live one look identical. If this dot is still blinking, the event loop is running.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.on = True
+        timer = QtCore.QTimer(self)
+        timer.timeout.connect(self._beat)
+        timer.start(1000)
+
+    def _beat(self):
+        self.on = not self.on
+        self.update()
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        fill(p, self.rect(), "BG")
+        size = min(self.width(), self.height()) * 0.5
+        dot = QtCore.QRectF((self.width() - size) / 2, (self.height() - size) / 2, size, size)
+        fill(p, dot, "DIM" if self.on else "RULE")
+
+
 class StatusStrip(Section):
     """Link and controller state, and which knob page is selected."""
 
@@ -119,7 +145,7 @@ class StatusStrip(Section):
         p = QtGui.QPainter(self)
         self.ground(p)
         h = self.height()
-        x = s(16)
+        x = s(18)                                   # the liveness dot sits in the first 16 px
         ok_link = getattr(self.link, "connected", False)
         link_state = "B_GREEN" if ok_link and self.link.name != "none" else (
             "RESERVED" if ok_link else "BAD")
@@ -487,6 +513,8 @@ class PanelWindow(QtWidgets.QWidget):
         self.setAutoFillBackground(True)
 
         self.status = StatusStrip(model, link, midi_status)
+        self.pulse = Pulse()
+        self.pulse.setParent(self.status)
         self.caption_a = BankCaption(model, "A", "BANK A", self._bank_a_hint)
         self.caption_b = BankCaption(model, "B", "BANK B", "TOGGLES · PRESETS · PAGE")
         self.bank_a = PadGrid(model, "A", self._pad_label)
@@ -568,6 +596,7 @@ class PanelWindow(QtWidgets.QWidget):
         self.left_holder.setFixedWidth(left_w)
         self.lane.setFixedWidth(left_w)
         self.status.setFixedHeight(int(s(34)))
+        self.pulse.setGeometry(0, 0, int(s(16)), int(s(34)))
         self.caption_a.setFixedHeight(int(s(24)))
         self.caption_b.setFixedHeight(int(s(24)))
         self.bank_a.setFixedHeight(int(s(137)))
