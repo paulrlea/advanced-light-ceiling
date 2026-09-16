@@ -82,9 +82,7 @@ def main():
     print("link reconnection:")
     ceiling = FakeCeiling()
     port = ceiling.port
-    resyncs = []
     link = SimLink(port=port)
-    link.on_reconnect = lambda *_snapshot: resyncs.append(1)   # link passes a state snapshot
     link.set("fx.hue", 0.5)
     time.sleep(1.0)
     check("sends while connected", "set fx.hue 0.5" in ceiling.lines, str(ceiling.lines))
@@ -105,7 +103,10 @@ def main():
     time.sleep(0.6)
     check("sends again after reconnecting", "set fx.hue 0.9" in ceiling.lines,
           str(ceiling.lines[-3:]))
-    check("announced the reconnect to the model", resyncs == [1], str(resyncs))
+    # The link then syncs by asking the ceiling what it runs; the stand-in only answers "ok", so
+    # the full handshake is state_check.py's job (it needs the real simulator).
+    check("asks the ceiling for its state after reconnecting",
+          "hello" in ceiling.lines and "state" in ceiling.lines, str(ceiling.lines[:3]))
     link.close()
     ceiling.close()
 
