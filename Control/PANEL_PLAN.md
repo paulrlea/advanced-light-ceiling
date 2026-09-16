@@ -145,26 +145,71 @@ lane and the joystick row. Everything scales from one factor, `s = height / 720`
 to DejaVu Sans and shrinks labels to fit before eliding them. Installing Archivo on the Potato
 would match the artboards exactly.
 
-## Panel ↔ Teensy protocol (*proposed*; finalized with the LED firmware)
+## What the panel sends, and what has to implement it
 
-Builds on the existing text commands (README → Serial protocol).
+The design pass changed the controls, and some of those changes are not panel-side. This is the
+contract: what the panel emits today, what the simulator does with it, and what the Teensy LED
+firmware will have to do. `—` means nothing to do for that target.
 
-| Command | Status | Purpose |
-|---|---|---|
-| `set <name> <value>` | **Exists** for Visualizer tuning | Also used for effect params (e.g. `set fx.speed_cm_s 120`) and `brightness` |
-| `q`, `i` | Exist | Quiet mode on connect; info for the status bar |
-| `list` | New (README prerequisite) | Every setting with name, min, max, default, step, current value and description, plus the effect list. The panel builds knob pages from this, not a hard-coded table |
-| `effect <index>` | New | Select an effect |
-| `save` | New (README prerequisite) | Store the current state in EEPROM so the ceiling boots as it was |
-| `b` at reduced rate | New option | Band stream at ~20–30 frames/s for the optional spectrum strip |
+### Commands
 
-- **Who owns live state:** the **Teensy**. On connect the panel reads `list` and mirrors it, so it
-  never pushes stale values over a running ceiling.
-- **Who owns presets:** the **panel**. It stores them as JSON files and sends a preset as a batch
-  of `set` commands. Use the same format as `sim/presets/` (`<effect>__<name>.json`, keyed by
-  parameter name), so presets made in the simulator work on the ceiling.
-- **Replies:** each `set` currently replies with a full `# params:` line. That's acceptable at
-  ≤30 sets per second, but consider a shorter acknowledgement if it gets in the way.
+| Command | Meaning | Simulator | Teensy firmware |
+|---|---|---|---|
+| `set fx.<name> <value>` | A parameter of the **selected** effect, by name | **Done** | **To build.** Find the parameter on the current effect by name (`Effect::findParam`), clamp and snap as `setParam` already does |
+| `set <name> <value>` | Visualizer tuning: `range`, `gamma`, `attack`, `release`, `norm`, `normtime` | **Done** (needs `--source pc`, which runs the same DSP) | **Exists** |
+| `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **To build.** `Show::render` already takes it |
+| `set strobe_bpm <40-300>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | Accepted, ignored | **To build** (see below) |
+| `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | Accepted, ignored | **To build** (see below) |
+| `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
+| `save` | Store the live state so the ceiling boots as it was | — (replies `err`) | **To build.** EEPROM, README prerequisite |
+| `list` | Describe every setting and effect: name, min, max, default, step, value, description | **Done** | **To build.** README prerequisite; retires the generated catalog |
+| `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
+
+**Effect indices must match `lc::kEffects` order** in `effects/src/lc/Effects.cpp`, which is also
+the order in `Control/effect_catalog.json`. The registry comment already says to append new effects
+at the end; that rule now also keeps pad positions stable.
+
+### The strobe is new behaviour, not just a command
+
+Pad A5 is **hold-to-strobe** and K1 is its rate, live on every page and every effect, so a manual
+strobe is always one movement away. Nothing implements it yet. It needs deciding and building once,
+in `effects/` so the simulator and the Teensy behave identically:
+
+- **Where:** after the effect renders and before master brightness, in `Show::render` — an overlay,
+  not an effect, so it works over whatever is playing.
+- **What:** the obvious version is a full-ceiling white flash at `strobe_bpm`, with a short duty
+  (~15 % of the period) and the effect dimmed or blacked between flashes. Alternatives worth trying:
+  flash in the effect's own colours, or gate the effect's output rather than overwrite it.
+- **Timing:** driven by `ctx.timeS`, so it is frame-rate independent (the Teensy runs 86 fps, the
+  simulator 55–75).
+- **Safety:** it is a manual, held control — but it is also the one feature here that can trigger
+  photosensitive reactions. Cap the rate (300 BPM = 5 Hz is already above the 3 Hz guidance) and
+  consider capping lower.
+
+### Behaviour the panel owns, and the ceiling must not duplicate
+
+- **Two-tap effect change.** The first tap only arms a preview on the panel; **nothing is sent**.
+  The second tap within 5 s sends `effect <index>`. The ceiling therefore keeps running the old
+  effect until the commit, which is the intended behaviour — no firmware work.
+- **The preview.** A still frame per effect, rendered offline by `panel/gen_catalog.py` from the
+  real effect library and stored in the catalog. It is not streamed and the ceiling is not asked
+  for it. Regenerate it after changing an effect's look.
+- **Presets.** Panel-side JSON, sent as a batch of `set` commands. Same format as `sim/presets/`.
+- **Knob pages, toggles, paging.** All panel-side.
+
+### What this asks of effect authors
+
+`effects/EFFECTS_GUIDE.md` now carries the details. In short: a parameter declared with
+`step = 1` over `0-1` becomes a **pad toggle**; everything else becomes a **knob**, and K1 is
+reserved, so **seven continuous parameters** fit one knob group.
+
+### Who owns what
+
+- **Live state:** the **Teensy**. On connect the panel reads `list` and mirrors it, so it never
+  pushes stale values over a running ceiling.
+- **Presets and the preview:** the **panel**.
+- **Replies:** each `set` currently replies with a full `# params:` line. Fine at ≤60 sets per
+  second, but a shorter acknowledgement would be welcome.
 
 ## Performance
 

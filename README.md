@@ -307,7 +307,11 @@ python sim/simulator.py --control-port 5051                # accept control pane
   mapping can be tested against real effects before the LED firmware exists. See
   [sim/control_server.py](sim/control_server.py). It binds to localhost; `--control-host 0.0.0.0`
   also accepts the panel from another machine, which is unauthenticated, so only on a trusted
-  network. `set range/gamma/...` works only with `--source pc`, which runs the same DSP.
+  network (an SSH tunnel avoids opening the port at all). `set range/gamma/...` works only with
+  `--source pc`, which runs the same DSP.
+  - **Gap:** `set strobe` / `set strobe_bpm` are accepted and ignored — the strobe overlay isn't
+    built yet, in the simulator or on the Teensy. See
+    [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
 
 - **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~5–8 s)
   and reloads it without restarting. Effect selection and parameter values carry over.
@@ -438,11 +442,17 @@ python sim/simulator.py --control-port 5051                # accept control pane
 ## Next steps
 
 - **Control panel:** a Le Potato (Libre Computer AML-S905X-CC) with a screen and an Akai MPK
-  mini mk3 (knobs, pads, joystick, keys) as a control front end over USB serial. Full plan in
+  mini mk3 (knobs, pads, joystick, keys) as a control front end over USB serial. It runs, drives
+  the simulator, and its screen follows the design in `Control/design/`. Full plan in
   [Control/PANEL_PLAN.md](Control/PANEL_PLAN.md), controller details in
   [Control/MPK_MINI_3.md](Control/MPK_MINI_3.md).
   - **Recommended architecture:** effects and LED output stay on the Teensy, and the Potato only
     sends settings and effect selections. The lights then keep working if the Potato is down.
+  - **What the ceiling still has to implement:** the command contract in
+    [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
+    Beyond the existing `set`: `effect <index>`, `set fx.<name>`, `set brightness`, `save`,
+    `list`, and the **strobe** (`set strobe 0|1` + `set strobe_bpm`), which is a real behaviour
+    nothing implements yet — an overlay in `Show::render`, so the simulator and the Teensy match.
   - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and a self-describing
     `list` command (name, range, description per parameter) so the UI can build its controls
     automatically.
@@ -456,7 +466,10 @@ python sim/simulator.py --control-port 5051                # accept control pane
   - **Data outputs:** 600 LEDs needs 2 outputs for 86 updates/s (1 output ≈ 55/s).
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
 - **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
-  the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator.
-- **Effect design next steps:** run `effects/examples/CompileCheck` on the board to get real effect timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
+  the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator, and
+  the panel's command contract above.
+- **Effect design next steps:** the **strobe overlay** (see the contract above — it belongs in
+  `Show`, not in an effect); run `effects/examples/CompileCheck` on the board to get real effect
+  timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
   drop / injection points, and showing the Teensy's actual LED output for comparison.

@@ -166,10 +166,28 @@ makeParam("speed_cm_s", "How fast sparks drift", 5, 300, 60)        // continuou
 makeParam("count", "Sparks at once", 1, 40, 12, 1)                  // integer (step 1)
 makeParam("mirror", "1 = mirror left and right", 0, 1, 0, 1)        // on/off (0-1, step 1)
 ```
-- **Names:** snake_case, with the unit last (`_cm`, `_s`, `_hz`). Presets and the future control
-  panel find parameters by name, so renaming one breaks saved presets.
-- **Descriptions:** plain language about what you'll *see*. They become tooltips now and
-  control-panel labels later.
+- **Names:** snake_case, with the unit last (`_cm`, `_s`, `_hz`). Presets and the control panel
+  find parameters by name, so renaming one breaks saved presets.
+- **Descriptions:** plain language about what you'll *see*. They are tooltips in the simulator and
+  printed under the knob on the control panel, where about 80 characters fit.
+
+### How the control panel lays your parameters out
+The panel (`Control/`) builds its controls from what you declare, so the declaration decides which
+physical control the operator gets:
+
+- **`step = 1` over `0-1` becomes a pad**, not a knob: a lit on/off pad in bank B. Declare real
+  switches that way (`mirror`, `show_ends`). A 0-1 *blend* like `normalize` has no step and stays
+  a knob, which is right — it is a strength, not a switch.
+- **Everything else becomes a knob.** One knob click moves the value by its `step`, or 1/100 of
+  its range if it has none, so a sensible range matters more than a sensible default.
+- **Seven continuous parameters fit one knob group** (K1 is a reserved strobe rate on every page).
+  An eighth is still reachable, on a second group behind a pad, but the effect is nicer to play
+  with when it fits. Four on/off settings fit the pads.
+- **Keep names short:** they are drawn at 12.5 px next to the value, and shrink to fit past about
+  17 characters.
+- **After changing an effect's look, regenerate the panel's catalog and preview still:**
+  `python Control/panel/gen_catalog.py`. It re-reads every effect, range and description, and
+  re-renders the still frame the panel shows before an effect goes live.
 - **Reading values:** `p(kIndex)` inside the effect. Values are already clamped to the range and
   snapped to the step.
 - **Declaration order:** the `enum` order must match the `params_{...}` order in the constructor.
