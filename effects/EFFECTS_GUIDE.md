@@ -141,6 +141,13 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
   3.8 at 60, 2.1 at 30. Bass hits were steady at 2.0/s. The simulator usually runs 55–75 frames/s,
   so onset-driven effects can look slightly calmer there than on the ceiling.
 
+## Things that run around your effect
+
+- **Master brightness** scales everything after you, so design at full brightness.
+- **The strobe overlay** (`lc::Show`) can flash the whole ceiling over whatever is playing, held
+  from the control panel's pad A5. You don't implement or handle it; just don't rely on your
+  output being the last word on what the LEDs show.
+
 ## Reusable helpers
 
 - **`BandNormalizer`** (`lc/BandNormalizer.h`): evens out the spectrum for effects that map bands to

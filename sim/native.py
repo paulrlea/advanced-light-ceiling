@@ -19,7 +19,7 @@ EFFECTS_SRC = ROOT / "effects" / "src"
 CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 2
+API_VERSION = 3
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
@@ -110,11 +110,17 @@ class Engine:
         lib.lc_render.restype = i
         lib.lc_features.argtypes = [p(f), i]
         lib.lc_features.restype = i
+        lib.lc_set_strobe.argtypes = [i]
+        lib.lc_set_strobe_bpm.argtypes = [f]
+        lib.lc_set_strobe_bpm.restype = f
+        lib.lc_strobe.argtypes = [p(f), i]
+        lib.lc_strobe.restype = i
         if lib.lc_api_version() != API_VERSION:
             raise BuildError(f"DLL API version {lib.lc_api_version()} != {API_VERSION}")
         self.led_count = 0
         self._out = np.zeros(0, np.uint8)
         self._features = np.zeros(len(FEATURE_NAMES), np.float32)
+        self._strobe = np.zeros(5, np.float32)
 
     def close(self):
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -173,6 +179,20 @@ class Engine:
         self._lib.lc_render(time_s, dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left),
                             agc_ref_db, brightness, _ptr(self._out, ctypes.c_ubyte))
         return self._out.reshape(-1, 3)
+
+    def set_strobe(self, on):
+        """Turn the manual strobe overlay on or off (lc::Show)."""
+        self._lib.lc_set_strobe(1 if on else 0)
+
+    def set_strobe_bpm(self, bpm):
+        """Set the strobe rate; returns the value after Show's safety clamp."""
+        return self._lib.lc_set_strobe_bpm(float(bpm))
+
+    def strobe(self):
+        """Strobe state: on, bpm, flashing (this frame), min_bpm, max_bpm."""
+        self._lib.lc_strobe(_ptr(self._strobe, ctypes.c_float), len(self._strobe))
+        on, bpm, flashing, lo, hi = self._strobe.tolist()
+        return dict(on=on >= 0.5, bpm=bpm, flashing=flashing >= 0.5, min_bpm=lo, max_bpm=hi)
 
     def features(self):
         """Audio features from the last render, as a dict (see lc::AudioFeatures)."""

@@ -28,13 +28,16 @@ BELOW_DISPLAY_DB = 6.0
 DIGITAL_NOISE_RMS = 3e-5  # about -90 dBFS: stands in for the Teensy's calibrated noise floor
 
 DEFAULT_PARAMS = {"range": 30.0, "attack": 10.0, "release": 120.0, "gamma": 1.5, "norm": 0.0, "normtime": 4.0}
-PARAM_INFO = {  # (min, max, step, description) matching applyParams() limits in the firmware
-    "range": (6, 80, 0, "dB span from dark to full; smaller = more contrast"),
-    "attack": (1, 500, 0, "ms for bars to rise"),
-    "release": (12, 2000, 0, "ms for bars to fall"),
-    "gamma": (0.25, 6, 0, "contrast curve: 1 = linear in dB, higher = peaks pop"),
-    "norm": (0, 1, 0, "per-band normalization strength: tames constant bass, lifts quiet bands"),
-    "normtime": (0.5, 60, 0, "seconds of music the normalization averages over"),
+# (min, max, step, description) matching applyParams() limits in the firmware. The steps are what
+# one control-panel knob detent moves (Control/panel/gen_catalog.py lists the same ones); `norm`
+# is a continuous strength here, not the on/off the panel's catalog assumes.
+PARAM_INFO = {
+    "range": (6, 80, 1, "dB span from dark to full; smaller = more contrast"),
+    "attack": (1, 500, 1, "ms for bars to rise"),
+    "release": (12, 2000, 1, "ms for bars to fall"),
+    "gamma": (0.25, 6, 0.05, "contrast curve: 1 = linear in dB, higher = peaks pop"),
+    "norm": (0, 1, 0.05, "per-band normalization strength: tames constant bass, lifts quiet bands"),
+    "normtime": (0.5, 60, 0.5, "seconds of music the normalization averages over"),
 }
 
 

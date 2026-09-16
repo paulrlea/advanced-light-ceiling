@@ -172,33 +172,33 @@ firmware will have to do. `—` means nothing to do for that target.
 | `set fx.<name> <value>` | A parameter of the **selected** effect, by name | **Done** | **To build.** Find the parameter on the current effect by name (`Effect::findParam`), clamp and snap as `setParam` already does |
 | `set <name> <value>` | Visualizer tuning: `range`, `gamma`, `attack`, `release`, `norm`, `normtime` | **Done** (needs `--source pc`, which runs the same DSP) | **Exists** |
 | `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **To build.** `Show::render` already takes it |
-| `set strobe_bpm <40-300>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | Accepted, ignored | **To build** (see below) |
-| `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | Accepted, ignored | **To build** (see below) |
+| `set strobe_bpm <40-300>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **To build:** call `Show::setStrobeBpm` |
+| `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | **Done** | **To build:** call `Show::setStrobe` |
 | `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
-| `save` | Store the live state so the ceiling boots as it was | — (replies `err`) | **To build.** EEPROM, README prerequisite |
-| `list` | Describe every setting and effect: name, min, max, default, step, value, description | **Done** | **To build.** README prerequisite; retires the generated catalog |
+| `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
+| `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **To build.** README prerequisite; retires the generated catalog |
 | `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
 
 **Effect indices must match `lc::kEffects` order** in `effects/src/lc/Effects.cpp`, which is also
 the order in `Control/effect_catalog.json`. The registry comment already says to append new effects
 at the end; that rule now also keeps pad positions stable.
 
-### The strobe is new behaviour, not just a command
+### The strobe: built 2026-09-15 in `Show`
 
-Pad A5 is **hold-to-strobe** and K1 is its rate, live on every page and every effect, so a manual
-strobe is always one movement away. Nothing implements it yet. It needs deciding and building once,
-in `effects/` so the simulator and the Teensy behave identically:
+Pad A5 is **hold-to-strobe** and K1 is its rate, live on every page and every effect. It is now an
+overlay in `lc::Show` (`effects/src/lc/Show.h`), so the simulator runs it today and the LED firmware
+gets it for free by driving `Show` — it only has to route the two commands.
 
-- **Where:** after the effect renders and before master brightness, in `Show::render` — an overlay,
-  not an effect, so it works over whatever is playing.
-- **What:** the obvious version is a full-ceiling white flash at `strobe_bpm`, with a short duty
-  (~15 % of the period) and the effect dimmed or blacked between flashes. Alternatives worth trying:
-  flash in the effect's own colours, or gate the effect's output rather than overwrite it.
-- **Timing:** driven by `ctx.timeS`, so it is frame-rate independent (the Teensy runs 86 fps, the
-  simulator 55–75).
-- **Safety:** it is a manual, held control — but it is also the one feature here that can trigger
-  photosensitive reactions. Cap the rate (300 BPM = 5 Hz is already above the 3 Hz guidance) and
-  consider capping lower.
+- **Where:** after the effect renders, before master brightness, so it works over whatever is playing.
+- **What:** full-ceiling white flash for `kStrobeDuty` (15%) of each beat; the effect shows at
+  `kStrobeBetween` (20%) in between. Both are constants, easy to change once it is seen on real
+  strips. Measured at 120 BPM: 1.8 flashes/s, 16% duty, 255/255 in the flash and 11/255 between.
+- **Timing:** from `timeS`, so it is frame-rate independent (Teensy 86 fps, simulator 55–100).
+- **Safety:** the rate is clamped to `kMinStrobeBpm`–`kMaxStrobeBpm` (40–300 BPM = 5 Hz), which is
+  still above the usual 3 Hz photosensitivity guidance; lowering the cap is a one-line change.
+  It stays a held control, never automatic.
+- **Alternatives not taken** (both easy from here): flashing in the effect's own colours, or gating
+  the effect's output instead of overwriting it.
 
 ### Behaviour the panel owns, and the ceiling must not duplicate
 

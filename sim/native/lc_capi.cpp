@@ -30,7 +30,7 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 2; }
+LC_API int lc_api_version(void) { return 3; }
 
 // Returns the LED count, or -1 for an invalid config.
 LC_API int lc_set_grid(const lc_grid* g) {
@@ -110,6 +110,24 @@ LC_API int lc_render(double time_s, float dt_s, const float* left, const float* 
   audio.agcRefDb = agc_ref_db;
   show.render(audio, time_s, dt_s, brightness, out_rgb);
   return static_cast<int>(show.layout().size());
+}
+
+// Manual strobe overlay (see lc::Show). Rate is clamped to Show's safety limits.
+LC_API void lc_set_strobe(int on) { show.setStrobe(on != 0); }
+LC_API float lc_set_strobe_bpm(float bpm) {
+  show.setStrobeBpm(bpm);
+  return show.strobeBpm();
+}
+
+// out: on (0/1), bpm, flashing-right-now (0/1), min bpm, max bpm.
+LC_API int lc_strobe(float* out, int capacity) {
+  if (capacity < 5) return -1;
+  out[0] = show.strobe() ? 1.0f : 0.0f;
+  out[1] = show.strobeBpm();
+  out[2] = show.strobeFlashing() ? 1.0f : 0.0f;
+  out[3] = lc::Show::kMinStrobeBpm;
+  out[4] = lc::Show::kMaxStrobeBpm;
+  return 5;
 }
 
 // Writes the features from the last render (LC_F_COUNT values, bools as 0/1). Returns the count.

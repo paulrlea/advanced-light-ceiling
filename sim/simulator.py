@@ -35,6 +35,7 @@ from render import SurfaceRenderer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RECORDINGS = ROOT / "recordings"
+SOUND_UNITS = {"range": "dB", "attack": "ms", "release": "ms", "normtime": "s"}
 SOURCE_KEYS = ("synthetic", "silence", "teensy", "pc")
 SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopback)", "Open recording...")
 DEFAULT_LAYOUT = layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
@@ -119,6 +120,7 @@ class Simulator(QtWidgets.QMainWindow):
         self.build_result = None
         self.building = False
         self.onset_flash = self.bass_flash = 0.0
+        self.dsp_overrides = {}  # sound settings sent by the panel while no PC audio source ran
         self.control = None
 
         self._build_ui()
@@ -154,6 +156,9 @@ class Simulator(QtWidgets.QMainWindow):
             return self._describe()
         if word == "effect":
             return self._command_effect(rest)
+        if word == "save":
+            # The panel keeps presets itself; saving live state is the Teensy's job (PANEL_PLAN).
+            return "err the simulator has nothing to save to; the Teensy owns 'save'"
         if word == "set":
             name, _, value = rest.partition(" ")
             try:
@@ -175,10 +180,12 @@ class Simulator(QtWidgets.QMainWindow):
         return f"ok effect {index} {names[index]}"
 
     def _command_set(self, name, value):
-        if name in ("strobe", "strobe_bpm"):
-            # The panel's reserved strobe (pad A5 / K1). The simulator has no strobe of its own;
-            # accept it so the panel isn't answered with errors while testing the mapping.
-            return f"ok {name} {value:g} (no strobe in the simulator)"
+        if name == "strobe":  # the panel's hold-to-strobe (pad A5)
+            self.strobe_check.setChecked(value >= 0.5)
+            return f"ok strobe {1 if value >= 0.5 else 0}"
+        if name == "strobe_bpm":  # knob K1, reserved on every page
+            self.strobe_bpm.setValue(value)  # the spin box clamps to Show's safety range
+            return f"ok strobe_bpm {self.strobe_bpm.value():g}"
         if name == "brightness":
             self.brightness.setValue(int(round(max(0.0, min(1.0, value)) * 100)))
             return f"ok brightness {value:g}"
@@ -193,23 +200,47 @@ class Simulator(QtWidgets.QMainWindow):
             return f"ok {name} {self.engine.params()[index]['value']:g}"
         if name in dsp.PARAM_INFO:
             if not isinstance(self.source, sources.PcAudioSource):
-                return f"err '{name}' needs --source pc (the Teensy owns its own tuning)"
+                # Only --source pc runs the Visualizer DSP. Keep the value so the panel's sound
+                # page works anyway; it is applied if a PC audio source is selected later.
+                lo, hi, _, _ = dsp.PARAM_INFO[name]
+                self.dsp_overrides[name] = max(lo, min(hi, value))
+                return f"ok {name} {self.dsp_overrides[name]:g} (stored; needs --source pc to hear it)"
             self._dsp_param_changed(name, value)
             self._build_dsp_controls()
             return f"ok {name} {value:g}"
         return f"err unknown setting '{name}'"
 
     def _describe(self):
-        lines = [f"# effect {i} {name}" for i, (name, _) in enumerate(self.effects)]
+        """The `list` reply: everything the panel needs to build its pages (see control_server)."""
+        def param(setting, lo, hi, default, step, value, unit, description):
+            return (f"# param {setting} {lo:g} {hi:g} {default:g} {step:g} {value:g} "
+                    f"| {unit} | {description}")
+
+        lines = [f"# effect {i} {name} | {description}"
+                 for i, (name, description) in enumerate(self.effects)]
         lines.append(f"# selected {self.effect_combo.currentIndex()} {self.effect_name}")
         for info in self.engine.params():
-            lines.append(f"# param fx.{info['name']} {info['min']:g} {info['max']:g} "
-                         f"{info['default']:g} {info['step']:g} {info['value']:g}")
-        lines.append(f"# param brightness 0 1 1 0 {self.brightness.value() / 100:g}")
-        if isinstance(self.source, sources.PcAudioSource):
-            for name, (lo, hi, step, _) in dsp.PARAM_INFO.items():
-                lines.append(f"# param {name} {lo:g} {hi:g} {dsp.DEFAULT_PARAMS[name]:g} {step:g} "
-                             f"{self.source.processor.params[name]:g}")
+            lines.append(param(f"fx.{info['name']}", info["min"], info["max"], info["default"],
+                               info["step"], info["value"], "", info["description"]))
+        lines.append(param("brightness", 0, 1, 1, 0, self.brightness.value() / 100, "",
+                           "Master brightness, applied after the effect"))
+        strobe = self.engine.strobe()
+        lines.append(param("strobe", 0, 1, 0, 1, 1 if strobe["on"] else 0, "",
+                           "Manual strobe overlay: flashes the whole ceiling over the effect"))
+        lines.append(param("strobe_bpm", strobe["min_bpm"], strobe["max_bpm"], 128, 1, strobe["bpm"],
+                           "BPM", "Strobe rate; clamped for safety by lc::Show"))
+
+        # Visualizer tuning: only the PC audio source runs that DSP, but values sent to any other
+        # source are kept and applied when one is selected, so the panel's sound page still works.
+        sound_live = isinstance(self.source, sources.PcAudioSource)
+        for name, (lo, hi, step, description) in dsp.PARAM_INFO.items():
+            value = (self.source.processor.params[name] if sound_live
+                     else self.dsp_overrides.get(name, dsp.DEFAULT_PARAMS[name]))
+            lines.append(param(name, lo, hi, dsp.DEFAULT_PARAMS[name], step, value,
+                               SOUND_UNITS.get(name, ""), description))
+        lines.append(f"# source {self.source.name}")
+        lines.append("# sound live" if sound_live else
+                     "# sound stored (the simulator only runs the Visualizer DSP with --source pc)")
         lines.append("# end")
         return "\n".join(lines)
 
@@ -325,6 +356,20 @@ class Simulator(QtWidgets.QMainWindow):
         form.addRow("", self.effect_description)
         form.addRow("Preset", self._with_widget(self.preset_combo, save_preset))
         form.addRow("Master brightness", self._with_label(self.brightness, self.brightness_label))
+
+        # Manual strobe (lc::Show overlay; control panel pad A5 / knob K1)
+        self.strobe_check = QtWidgets.QCheckBox("on")
+        self.strobe_check.setToolTip("Full-ceiling flashes over whatever effect is playing")
+        self.strobe_check.toggled.connect(self._strobe_toggled)
+        self.strobe_bpm = QtWidgets.QDoubleSpinBox()
+        self.strobe_bpm.setRange(40, 300)
+        self.strobe_bpm.setDecimals(0)
+        self.strobe_bpm.setSingleStep(5)
+        self.strobe_bpm.setValue(128)
+        self.strobe_bpm.setSuffix(" BPM")
+        self.strobe_bpm.valueChanged.connect(self._strobe_bpm_changed)
+        form.addRow("Strobe", self._with_widget(self.strobe_check, self.strobe_bpm))
+
         self.param_form = form
         self.param_rows_start = form.rowCount()
 
@@ -553,6 +598,8 @@ class Simulator(QtWidgets.QMainWindow):
         self.apply_layout()
         index = names.index(self.effect_name) if self.effect_name in names else 0
         self._select_effect(index)
+        engine.set_strobe(self.strobe_check.isChecked())  # carry the strobe across a hot reload
+        engine.set_strobe_bpm(self.strobe_bpm.value())
         if old:
             old.close()
         stamp = datetime.datetime.now().strftime("%H:%M:%S")
@@ -560,6 +607,14 @@ class Simulator(QtWidgets.QMainWindow):
                                   + (" with warnings" if warnings else ""))
         self.build_errors.setPlainText(warnings)
         self.build_errors.setVisible(bool(warnings))
+
+    def _strobe_toggled(self, on):
+        if self.engine:
+            self.engine.set_strobe(on)
+
+    def _strobe_bpm_changed(self, bpm):
+        if self.engine:
+            self.engine.set_strobe_bpm(bpm)
 
     def _effect_chosen(self, index):
         self._select_effect(index)
@@ -666,6 +721,9 @@ class Simulator(QtWidgets.QMainWindow):
             return
         self.source.close()
         self.source = new
+        if isinstance(new, sources.PcAudioSource):  # apply anything the panel sent earlier
+            for name, value in self.dsp_overrides.items():
+                new.processor.set_param(name, value)
         self._sync_source_combo()
         self._build_dsp_controls()
 
@@ -804,7 +862,12 @@ class Simulator(QtWidgets.QMainWindow):
             "",
             f"Sim     {self.fps:.0f} frames/s",
             f"Source  {source}",
+            f"Strobe  {'on at %.0f BPM' % self.strobe_bpm.value() if self.strobe_check.isChecked() else 'off'}",
         ]
+        if self.control is not None:
+            clients = self.control.clients
+            lines.append(f"Control  port {self.control.port}, "
+                         f"{clients} panel{'' if clients == 1 else 's'} connected")
         self.stats.setText("\n".join(lines))
 
     def closeEvent(self, event):
@@ -845,6 +908,8 @@ def main():
                 print(window.build_errors.toPlainText())
             if window.engine:
                 print("params: " + ", ".join(f"{p['name']}={p['value']:g}" for p in window.engine.params()))
+                strobe = window.engine.strobe()
+                print(f"strobe: strobe={1 if strobe['on'] else 0} strobe_bpm={strobe['bpm']:g}")
             print(window.stats.text())
             app.quit()
         QtCore.QTimer.singleShot(int(args.duration * 1000), finish)

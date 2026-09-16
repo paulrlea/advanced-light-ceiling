@@ -64,9 +64,11 @@ def main():
         for event in decoder.decode(mido.Message(kind, **kwargs)):
             model.apply(event)
 
-    # Pad A3 selects Pulse (third effect), as on the controller.
-    feed("note_on", channel=9, note=18, velocity=100)
-    feed("note_off", channel=9, note=18, velocity=0)
+    # Pad A3 selects Pulse (third effect), as on the controller. Two taps: the first only arms
+    # the preview, the second commits (see PANEL_PLAN -> Preview, not a live mirror).
+    for _ in range(2):
+        feed("note_on", channel=9, note=18, velocity=100)
+        feed("note_off", channel=9, note=18, velocity=0)
     time.sleep(0.5)
     target = model.effect
     check("panel selected an effect", target.name == "Pulse", target.name)

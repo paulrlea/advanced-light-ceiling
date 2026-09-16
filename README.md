@@ -253,6 +253,11 @@ build for the Teensy and for the simulator's DLL.
   are quiet on average are lifted toward the loudest band (up to 8x), so a song's fixed spectral tilt
   matters less and treble detail shows. The loudest band is unchanged, so nothing gets dimmer.
   `Spectrum bars` exposes it as `normalize` / `normalize_time_s` (off by default).
+- **Strobe** (`lc/Show.h`): a manual overlay on top of whatever effect is playing — the whole
+  ceiling flashes white for 15% of each beat and the effect dims to 20% in between, timed from
+  `timeS` so it matches at any frame rate. The control panel holds pad A5 and sets the rate with
+  knob K1. **Safety:** flashing light can trigger photosensitive reactions, so the rate is clamped
+  to 40-300 BPM (5 Hz) and it is only ever a held control.
 - **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer, and runs one
   frame. The simulator's DLL uses it, and the Teensy LED firmware should too, so both run identical code.
 - **Output:** `toBytes()` quantizes to 8-bit LED values with master brightness.
@@ -309,8 +314,12 @@ python sim/simulator.py --control-port 5051                # accept control pane
   also accepts the panel from another machine, which is unauthenticated, so only on a trusted
   network (an SSH tunnel avoids opening the port at all). `set range/gamma/...` works only with
   `--source pc`, which runs the same DSP.
-  - **Gap:** `set strobe` / `set strobe_bpm` are accepted and ignored — the strobe overlay isn't
-    built yet, in the simulator or on the Teensy. See
+  - **Strobe:** `set strobe 0|1` and `set strobe_bpm` drive the real overlay (below); the simulator
+    also has its own Strobe controls in the Effect panel.
+  - **`list`** describes effects, parameters, units, descriptions, the audio source and whether
+    sound settings are live, so the panel can build its pages from a running ceiling. Sound
+    settings sent while another source is running are stored and applied if PC audio is selected.
+  - **`save`** is refused: saved state belongs to the Teensy. See
     [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
 
 - **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~5–8 s)
@@ -450,9 +459,9 @@ python sim/simulator.py --control-port 5051                # accept control pane
     sends settings and effect selections. The lights then keep working if the Potato is down.
   - **What the ceiling still has to implement:** the command contract in
     [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
-    Beyond the existing `set`: `effect <index>`, `set fx.<name>`, `set brightness`, `save`,
-    `list`, and the **strobe** (`set strobe 0|1` + `set strobe_bpm`), which is a real behaviour
-    nothing implements yet — an overlay in `Show::render`, so the simulator and the Teensy match.
+    Beyond the existing `set`: `effect <index>`, `set fx.<name>`, `set brightness`, `save` and
+    `list`. The **strobe** is built (`Show::render`, above), so the LED firmware inherits it by
+    driving `Show`; it just needs the two commands wired up.
   - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and a self-describing
     `list` command (name, range, description per parameter) so the UI can build its controls
     automatically.
@@ -468,8 +477,7 @@ python sim/simulator.py --control-port 5051                # accept control pane
 - **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
   the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator, and
   the panel's command contract above.
-- **Effect design next steps:** the **strobe overlay** (see the contract above — it belongs in
-  `Show`, not in an effect); run `effects/examples/CompileCheck` on the board to get real effect
+- **Effect design next steps:** run `effects/examples/CompileCheck` on the board to get real effect
   timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
   drop / injection points, and showing the Teensy's actual LED output for comparison.

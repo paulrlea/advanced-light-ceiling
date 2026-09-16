@@ -7,9 +7,27 @@ command per line:
     effect <index|name>        select an effect
     set fx.<param> <value>     set a parameter of the current effect
     set brightness <value>     master brightness, 0-1
-    set <name> <value>         Visualizer tuning (only with --source pc, which runs the same DSP)
-    list                       describe effects and parameters, ending with "# end"
+    set strobe <0|1>           manual strobe overlay on/off (panel pad A5)
+    set strobe_bpm <40-300>    strobe rate, clamped for safety by lc::Show (panel knob K1)
+    set <name> <value>         Visualizer tuning: range, gamma, attack, release, norm, normtime.
+                               Only --source pc runs that DSP; with any other source the value is
+                               stored and applied if PC audio is selected later
+    list                       describe everything, ending with "# end"
     ping                       "ok"
+    save                       refused: the Teensy owns saved state
+
+The `list` reply, one item per line (fields after the numbers are separated by " | "):
+
+    # effect <index> <name> | <description>
+    # selected <index> <name>
+    # param <setting> <min> <max> <default> <step> <value> | <unit> | <description>
+    # source <audio source name>
+    # sound live | # sound stored (...)
+    # end
+
+`<setting>` is exactly the name `set` takes: `fx.<param>`, `brightness`, `strobe`, `strobe_bpm`,
+or a Visualizer tuning name. It carries what Control/effect_catalog.json holds, so the panel can
+build its pages from a running ceiling instead of a generated file.
 
 Replies start with "ok" or "err". The socket thread hands commands to the Qt thread through a
 queue, because the engine isn't thread-safe; the caller waits for the reply.

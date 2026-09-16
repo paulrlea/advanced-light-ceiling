@@ -31,6 +31,20 @@ void Show::render(const AudioFrame& audio, double timeS, float dtS, float bright
   ctx_.dtS = dtS;
   ctx_.frame++;
   effect()->render(layout_, audio, features, ctx_, colors_.data());
+
+  flashing_ = false;
+  if (strobe_) {
+    // Phase within the current beat, from absolute time so the rate is frame-rate independent.
+    const double beats = timeS * (strobeBpm_ / 60.0);
+    flashing_ = (beats - std::floor(beats)) < kStrobeDuty;
+    for (Rgb& c : colors_) {
+      if (flashing_)
+        c = Rgb{1.0f, 1.0f, 1.0f};
+      else
+        c = c * kStrobeBetween;
+    }
+  }
+
   toBytes(colors_.data(), colors_.size(), brightness, bytes);
 }
 
