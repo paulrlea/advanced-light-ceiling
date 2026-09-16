@@ -13,13 +13,22 @@ SpectrumBars::SpectrumBars()
           makeParam("saturation", "0 = white bars, 1 = fully coloured", 0, 1, 0.9f),
           makeParam("softness", "Width of the fade at the end of each bar", 0, 0.5f, 0.15f),
           makeParam("floor", "Dim glow on unlit LEDs so the layout stays visible", 0, 0.3f, 0.02f),
+          makeParam("normalize", "Even out the bands: tame constant bass, lift constantly quiet treble", 0, 1, 0),
+          makeParam("normalize_time_s", "Seconds of music the normalization averages over", 0.5f, 60, 4),
       } {}
+
+void SpectrumBars::begin(const Layout& layout) {
+  (void)layout;
+  normalizer_.reset();
+}
 
 void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
                           const RenderContext& ctx, Rgb* out) {
   (void)features;
-  (void)ctx;
-  const uint8_t nb = audio.numBands;
+  AudioFrame bands;
+  normalizer_.apply(audio, bands, p(kNorm), p(kNormTime), ctx.dtS);
+
+  const uint8_t nb = bands.numBands;
   const bool alongY = p(kAxis) >= 0.5f;
   const bool mirror = p(kMirror) >= 0.5f;
   const float softness = maxf(p(kSoftness), 0.001f);
@@ -39,9 +48,9 @@ void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const A
     if (band >= nb) band = nb - 1;
     float level;
     if (mirror)
-      level = (u < 0.5f ? audio.left : audio.right)[band];
+      level = (u < 0.5f ? bands.left : bands.right)[band];
     else
-      level = 0.5f * (audio.left[band] + audio.right[band]);
+      level = 0.5f * (bands.left[band] + bands.right[band]);
 
     float distFromCentre = std::fabs(w - 0.5f) * 2.0f;
     float intensity = clamp01((level - distFromCentre) / softness);

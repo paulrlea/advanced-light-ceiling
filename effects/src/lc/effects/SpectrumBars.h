@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../BandNormalizer.h"
 #include "../Effect.h"
 
 namespace lc {
@@ -13,12 +14,14 @@ class SpectrumBars : public Effect {
   const char* description() const override {
     return "Frequency bands side by side; each bar grows from the centre line with its level.";
   }
+  void begin(const Layout& layout) override;
   void render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
               const RenderContext& ctx, Rgb* out) override;
 
  private:
-  enum { kAxis, kMirror, kHueStart, kHueSpan, kSaturation, kSoftness, kFloor, kCount };
+  enum { kAxis, kMirror, kHueStart, kHueSpan, kSaturation, kSoftness, kFloor, kNorm, kNormTime, kCount };
   Param params_[kCount];
+  BandNormalizer normalizer_;
 };
 
 }  // namespace lc

@@ -249,6 +249,10 @@ build for the Teensy and for the simulator's DLL.
   - **Energy:** level, bass/mid/treble (split at 250 Hz and 4 kHz) and how fast each is rising.
   - **Change:** per-band and total flux.
   - **Hits:** onsets and bass hits, with time since the last of each.
+- **BandNormalizer** (`lc/BandNormalizer.h`): optional per-band normalization for effects. Bands that
+  are quiet on average are lifted toward the loudest band (up to 8x), so a song's fixed spectral tilt
+  matters less and treble detail shows. The loudest band is unchanged, so nothing gets dimmer.
+  `Spectrum bars` exposes it as `normalize` / `normalize_time_s` (off by default).
 - **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer, and runs one
   frame. The simulator's DLL uses it, and the Teensy LED firmware should too, so both run identical code.
 - **Output:** `toBytes()` quantizes to 8-bit LED values with master brightness.
@@ -257,7 +261,7 @@ build for the Teensy and for the simulator's DLL.
 
 | Effect | What it does |
 |---|---|
-| Spectrum bars | Bands side by side across one axis; bars grow from the centre line of the other. Mirror mode puts bass in the middle with L/R on either side |
+| Spectrum bars | Bands side by side across one axis; bars grow from the centre line of the other. Mirror mode puts bass in the middle with L/R on either side. `normalize` evens out the bands |
 | Bass ripple | `bassRise` above its threshold launches expanding rings; `mid` sets a dim wash |
 | Pulse | Template effect: brightness follows loudness, flashes on onsets, color follows bass vs. treble, optional edge fade |
 | Wiring test | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |

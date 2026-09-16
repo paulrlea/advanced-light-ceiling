@@ -141,6 +141,19 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
   3.8 at 60, 2.1 at 30. Bass hits were steady at 2.0/s. The simulator usually runs 55–75 frames/s,
   so onset-driven effects can look slightly calmer there than on the ceiling.
 
+## Reusable helpers
+
+- **`BandNormalizer`** (`lc/BandNormalizer.h`): evens out the spectrum for effects that map bands to
+  places. Bands that are quiet on average are lifted toward the loudest band's average (up to 8x)
+  over a settable window; the loudest band is untouched, so the effect doesn't dim.
+  ```cpp
+  AudioFrame bands;
+  normalizer_.apply(audio, bands, p(kNormalize), p(kNormalizeTimeS), ctx.dtS);  // then use bands
+  ```
+  Reset it in `begin()`. Strengths around 0.3-0.6 usually look better than 1.0, which pushes every
+  band toward the same level. `Spectrum bars` uses it; it is separate from the Visualizer sketch's
+  own `norm` setting, which works in the power domain before the display mapping.
+
 ## Time: `RenderContext`
 - **`ctx.timeS`:** seconds since start. `ctx.dtS` is the time since the last frame.
 - **Frame rate varies:** always scale motion and decay by `dtS` (e.g.
