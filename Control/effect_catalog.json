@@ -27,7 +27,7 @@
           "description": "Colour of the bass band (0-1 around the colour wheel)",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.6600000262260437,
+          "default": 0.66,
           "step": 0.0
         },
         {
@@ -35,7 +35,7 @@
           "description": "How far the colour shifts from bass to treble",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.6600000262260437,
+          "default": 0.66,
           "step": 0.0
         },
         {
@@ -43,7 +43,7 @@
           "description": "0 = white bars, 1 = fully coloured",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.8999999761581421,
+          "default": 0.9,
           "step": 0.0
         },
         {
@@ -51,15 +51,31 @@
           "description": "Width of the fade at the end of each bar",
           "min": 0.0,
           "max": 0.5,
-          "default": 0.15000000596046448,
+          "default": 0.15,
           "step": 0.0
         },
         {
           "name": "floor",
           "description": "Dim glow on unlit LEDs so the layout stays visible",
           "min": 0.0,
-          "max": 0.30000001192092896,
-          "default": 0.019999999552965164,
+          "max": 0.3,
+          "default": 0.02,
+          "step": 0.0
+        },
+        {
+          "name": "normalize",
+          "description": "Even out the bands: tame constant bass, lift constantly quiet treble",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0,
+          "step": 0.0
+        },
+        {
+          "name": "normalize_time_s",
+          "description": "Seconds of music the normalization averages over",
+          "min": 0.5,
+          "max": 60.0,
+          "default": 4.0,
           "step": 0.0
         }
       ]
@@ -72,9 +88,9 @@
         {
           "name": "threshold",
           "description": "How far bass must jump above its recent average to launch a ring",
-          "min": 0.019999999552965164,
+          "min": 0.02,
           "max": 1.0,
-          "default": 0.20000000298023224,
+          "default": 0.2,
           "step": 0.0
         },
         {
@@ -96,9 +112,9 @@
         {
           "name": "decay_s",
           "description": "How long a ring stays bright",
-          "min": 0.10000000149011612,
+          "min": 0.1,
           "max": 5.0,
-          "default": 1.2000000476837158,
+          "default": 1.2,
           "step": 0.0
         },
         {
@@ -106,7 +122,7 @@
           "description": "Colour change between consecutive rings",
           "min": 0.0,
           "max": 0.5,
-          "default": 0.11999999731779099,
+          "default": 0.12,
           "step": 0.0
         },
         {
@@ -114,7 +130,7 @@
           "description": "Brightness of the mid-band colour wash",
           "min": 0.0,
           "max": 0.5,
-          "default": 0.05000000074505806,
+          "default": 0.05,
           "step": 0.0
         },
         {
@@ -151,7 +167,7 @@
         {
           "name": "flash_decay_s",
           "description": "How quickly a flash fades",
-          "min": 0.019999999552965164,
+          "min": 0.02,
           "max": 2.0,
           "default": 0.25,
           "step": 0.0
@@ -161,7 +177,7 @@
           "description": "Base colour (0-1 around the colour wheel)",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.07999999821186066,
+          "default": 0.08,
           "step": 0.0
         },
         {
@@ -177,7 +193,7 @@
           "description": "0 = even across the ceiling, 1 = dark at the edges",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.4000000059604645,
+          "default": 0.4,
           "step": 0.0
         }
       ]
@@ -237,9 +253,9 @@
         {
           "name": "fade_s",
           "description": "How long each sparkle takes to fade out",
-          "min": 0.05000000074505806,
+          "min": 0.05,
           "max": 3.0,
-          "default": 0.4000000059604645,
+          "default": 0.4,
           "step": 0.0
         },
         {
@@ -255,7 +271,7 @@
           "description": "Sparkle colour (0-1 around the colour wheel); each one varies slightly",
           "min": 0.0,
           "max": 1.0,
-          "default": 0.6000000238418579,
+          "default": 0.6,
           "step": 0.0
         }
       ]

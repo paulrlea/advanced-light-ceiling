@@ -17,9 +17,15 @@ CATALOG_PATH = ROOT / "Control" / "effect_catalog.json"
 PRESET_DIR = ROOT / "Control" / "presets"
 
 PAGES = ("effect", "sound", "global")
-PRESET_SLOTS = 4                    # bank B pads 1-4
-PAGE_PADS = {4: "effect", 5: "sound", 6: "global"}   # bank B pads 5-7
-SAVE_PAD = 7                        # bank B pad 8: store the live state on the Teensy
+
+# Bank A is the effect list. Bank B is everything about the current page, at fixed positions so
+# the pads mean the same thing whatever effect is selected:
+TOGGLE_PADS = (0, 1, 2, 3)          # on/off settings of the current page (knobs suit these badly)
+PRESET_PADS = (4, 5)                # tap to recall, hold to save
+KNOB_PAGE_PAD = 6                   # cycles the knobs through effect / sound / global
+NEXT_PAGE_PAD = 7                   # both banks: next page, when that bank has more than fits
+PRESET_SLOTS = len(PRESET_PADS)
+HOLD_S = 1.0                        # press longer than this to save instead of recall
 EFFECT_STEP = 0.7                   # joystick push that counts as "next effect"
 REARM = 0.1
 
@@ -43,6 +49,11 @@ class Setting:
     @property
     def command(self):
         return f"fx.{self.name}" if self.group == "effect" else self.name
+
+    @property
+    def is_toggle(self):
+        """On/off settings go on pads: a knob makes a poor switch."""
+        return self.step == 1 and self.min == 0 and self.max == 1
 
     @property
     def nudge(self):
@@ -94,6 +105,9 @@ class Model:
         self.globals = [Setting(group="global", **p) for p in catalog["global_params"]]
         self.effect_index = 0
         self.page = "effect"
+        self.knob_bank = 0              # which group of 8 knobs, for pages with many settings
+        self.effect_page = 0            # bank A page, when there are more effects than pads
+        self.toggle_page = 0            # bank B toggle page, when a page has more than four
         self.bank = "A"
         self.last_knob = None           # (index, time) for highlighting
         self.last_key = None            # (note, velocity, time)
@@ -121,13 +135,50 @@ class Model:
     def effect(self):
         return self.effects[self.effect_index]
 
-    def page_settings(self, page=None):
+    def all_page_settings(self, page=None):
         page = page or self.page
         if page == "effect":
-            return self.effect.settings[:8]
-        if page == "sound":
-            return self.sound[:8]
-        return self.globals[:8]
+            return self.effect.settings
+        return self.sound if page == "sound" else self.globals
+
+    def knob_settings(self, page=None):
+        """The continuous settings of a page: what the knobs control."""
+        return [s for s in self.all_page_settings(page) if not s.is_toggle]
+
+    def toggles(self, page=None):
+        """The on/off settings of a page: what bank B's pads control."""
+        return [s for s in self.all_page_settings(page) if s.is_toggle]
+
+    def knob_banks(self, page=None):
+        """How many groups of 8 knobs the page needs."""
+        return max(1, -(-len(self.knob_settings(page)) // 8))
+
+    def page_settings(self, page=None):
+        settings = self.knob_settings(page)
+        bank = self.knob_bank if page in (None, self.page) else 0
+        bank = min(bank, self.knob_banks(page) - 1)
+        return settings[bank * 8:(bank + 1) * 8]
+
+    # -- what each pad means right now ---------------------------------------------
+    def effect_pads(self):
+        """Bank A: (effect or None) per pad, for the current effect page."""
+        size = 8 if len(self.effects) <= 8 else NEXT_PAGE_PAD
+        start = self.effect_page * size
+        page = self.effects[start:start + size]
+        return [page[i] if i < len(page) else None for i in range(size)] +                ([None] * (8 - size))
+
+    def effect_pages(self):
+        return max(1, -(-len(self.effects) // NEXT_PAGE_PAD)) if len(self.effects) > 8 else 1
+
+    def toggle_pads(self):
+        """Bank B pads 1-4: the current page's on/off settings, paged if there are more."""
+        items = self.toggles()
+        start = self.toggle_page * len(TOGGLE_PADS)
+        page = items[start:start + len(TOGGLE_PADS)]
+        return [page[i] if i < len(page) else None for i in range(len(TOGGLE_PADS))]
+
+    def toggle_pages(self):
+        return max(1, -(-len(self.toggles()) // len(TOGGLE_PADS)))
 
     def setting(self, name, group=None):
         for s in self.effect.settings + self.sound + self.globals:
@@ -167,24 +218,58 @@ class Model:
         if event.pressed:
             self.pads_down.add(key)
             self._pad_down_at[key] = time.monotonic()
-        else:
-            self.pads_down.discard(key)
-
+            self._emit("pads")
+            return
+        self.pads_down.discard(key)
+        held = time.monotonic() - self._pad_down_at.get(key, time.monotonic())
         if event.bank == "A":
-            if event.pressed and event.index < len(self.effects):
-                self.select_effect(event.index)
-        elif event.pressed is False:
-            held = time.monotonic() - self._pad_down_at.get(key, time.monotonic())
-            if event.index < PRESET_SLOTS:
-                self.save_preset(event.index) if held >= 1.0 else self.recall_preset(event.index)
-            elif event.index in PAGE_PADS:
-                self.page = PAGE_PADS[event.index]
-                self._emit("page")
-            elif event.index == SAVE_PAD:
+            self._bank_a(event.index)
+        else:
+            self._bank_b(event.index, held)
+        self._emit("pads")
+
+    def _bank_a(self, index):
+        if index == NEXT_PAGE_PAD and self.effect_pages() > 1:
+            self.effect_page = (self.effect_page + 1) % self.effect_pages()
+            self.message = f"effects {self.effect_page + 1}/{self.effect_pages()}"
+            self._emit("page")
+            return
+        effect = self.effect_pads()[index]
+        if effect is not None:
+            self.select_effect(effect.index)
+
+    def _bank_b(self, index, held):
+        if index in TOGGLE_PADS:
+            setting = self.toggle_pads()[TOGGLE_PADS.index(index)]
+            if setting is None:
+                return
+            setting.value = 0.0 if setting.value >= 0.5 else 1.0
+            self._send(setting)
+            if setting.group == "effect":
+                self.modified = True
+            self.message = f"{setting.name}: {setting.text()}"
+            self._emit("knobs")
+        elif index in PRESET_PADS:
+            slot = PRESET_PADS.index(index)
+            self.save_preset(slot) if held >= HOLD_S else self.recall_preset(slot)
+        elif index == KNOB_PAGE_PAD:
+            if held >= HOLD_S:                      # hold: store the live state on the ceiling
                 if self.link is not None:
                     self.link.save()
                 self.message = "saved the live state to the ceiling"
-        self._emit("pads")
+                return
+            self.page = PAGES[(PAGES.index(self.page) + 1) % len(PAGES)]
+            self.knob_bank = 0
+            self.toggle_page = 0
+            self.message = f"knobs: {self.page}"
+            self._emit("page")
+        elif index == NEXT_PAGE_PAD:
+            if self.knob_banks() > 1:
+                self.knob_bank = (self.knob_bank + 1) % self.knob_banks()
+            if self.toggle_pages() > 1:
+                self.toggle_page = (self.toggle_page + 1) % self.toggle_pages()
+            self.message = f"{self.page} knobs {self.knob_bank + 1}/{self.knob_banks()}"
+            self._emit("page")
 
     def _joystick(self, event):
         self.joy[event.direction] = event.amount
@@ -217,6 +302,8 @@ class Model:
         if index == self.effect_index:
             return
         self.effect_index = index
+        self.knob_bank = 0
+        self.toggle_page = 0
         self.modified = False
         self._load_preset_names()
         if self.link is not None:
@@ -226,9 +313,11 @@ class Model:
         self.message = f"effect: {self.effect.name}"
         self._emit("effect")
 
-    def set_page(self, page):
+    def set_page(self, page, bank=0):
         if page in PAGES:
             self.page = page
+            self.toggle_page = 0
+            self.knob_bank = min(bank, self.knob_banks() - 1)
             self._emit("page")
 
     def _send(self, setting):

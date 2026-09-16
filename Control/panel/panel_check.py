@@ -92,7 +92,7 @@ def test_model():
         check("one command sent", link.log and link.log[-1][1].startswith(f"set fx.{first.name}"),
               link.log[-1][1] if link.log else "nothing")
         feed(messages_for("control_change", channel=0, control=16, value=127))
-        check("counter-clockwise returns it", first.value == before, f"{first.value}")
+        check("counter-clockwise returns it", abs(first.value - before) < 1e-6, f"{first.value}")
 
         # Bank A pad selects an effect.
         feed(messages_for("note_on", channel=9, note=18, velocity=100))
@@ -102,12 +102,26 @@ def test_model():
         check("knob page follows the effect", model.page_settings()[0].name ==
               model.effects[2].settings[0].name)
 
-        # Bank B pads: page switching.
-        for note in (37, 38):                       # pad B6 = sound page, pad B7 = global page
-            feed(messages_for("note_on", channel=9, note=note, velocity=100))
-            feed(messages_for("note_off", channel=9, note=note, velocity=0))
-        check("page pads switch pages", model.page == "global", model.page)
+        # Bank B pad 7 cycles the knob page.
+        for _ in range(2):                          # effect -> sound -> global
+            feed(messages_for("note_on", channel=9, note=38, velocity=100))
+            feed(messages_for("note_off", channel=9, note=38, velocity=0))
+        check("knob-page pad cycles pages", model.page == "global", model.page)
         model.set_page("effect")
+
+        # Bank B pads 1-4 are the current page's on/off settings.
+        model.select_effect(0)
+        toggle = model.toggle_pads()[0]
+        check("a toggle sits on pad B1", toggle is not None and toggle.is_toggle,
+              toggle.name if toggle else "none")
+        was = toggle.value
+        feed(messages_for("note_on", channel=9, note=32, velocity=100))
+        feed(messages_for("note_off", channel=9, note=32, velocity=0))
+        check("pad B1 flips it", toggle.value != was, f"{was} -> {toggle.value}")
+        check("the flip was sent", link.log[-1][1] == f"set fx.{toggle.name} {toggle.value:g}",
+              link.log[-1][1])
+        check("toggles stay off the knobs",
+              all(not s.is_toggle for s in model.page_settings()))
 
         # Joystick right steps to the next effect, and only once per push.
         index = model.effect_index
@@ -127,19 +141,37 @@ def test_model():
         check("up boosts brightness", boosted > 0.5, f"{boosted}")
         check("release restores it", brightness.value == 0.5, f"{brightness.value}")
 
-        # Presets: hold to save, tap to recall.
+        # Presets: hold to save, tap to recall (bank B pads 5-6).
         model.select_effect(0)
         tuned = next(s for s in model.page_settings() if not s.step)   # a continuous one
         tuned.value = tuned.clamped(tuned.value + 5 * tuned.nudge)
-        feed(messages_for("note_on", channel=9, note=32, velocity=100))     # pad B1 down
-        model._pad_down_at[("B", 0)] -= 1.5                                 # pretend it was held
-        feed(messages_for("note_off", channel=9, note=32, velocity=0))
+        feed(messages_for("note_on", channel=9, note=36, velocity=100))     # pad B5 down
+        model._pad_down_at[("B", 4)] -= 1.5                                 # pretend it was held
+        feed(messages_for("note_off", channel=9, note=36, velocity=0))
         saved = tuned.value
         check("hold saves a preset", model.preset_names[0] is not None, str(model.preset_names[0]))
         tuned.value = tuned.default
-        feed(messages_for("note_on", channel=9, note=32, velocity=100))     # tap to recall
-        feed(messages_for("note_off", channel=9, note=32, velocity=0))
+        feed(messages_for("note_on", channel=9, note=36, velocity=100))     # tap to recall
+        feed(messages_for("note_off", channel=9, note=36, velocity=0))
         check("tap recalls it", tuned.value == saved, f"{tuned.value} vs {saved}")
+
+        # An effect with more parameters than knobs: its page pad steps through groups of 8.
+        model.select_effect(0)
+        model.set_page("effect")
+        long_effect = next((e for e in model.effects
+                            if len([s for s in e.settings if not s.is_toggle]) > 8), None)
+        if long_effect is not None:
+            model.select_effect(long_effect.index)
+            check("long effect starts on the first group", model.knob_bank == 0)
+            feed(messages_for("note_on", channel=9, note=39, velocity=100))    # pad B8: more
+            feed(messages_for("note_off", channel=9, note=39, velocity=0))
+            check("the paging pad steps to the next group", model.knob_bank == 1,
+                  model.page_settings()[0].name if model.page_settings() else "empty")
+            feed(messages_for("note_on", channel=9, note=39, velocity=100))
+            feed(messages_for("note_off", channel=9, note=39, velocity=0))
+            check("and wraps back", model.knob_bank == 0)
+            feed(messages_for("control_change", channel=0, control=16, value=1))
+            model.select_effect(0)
 
         # Keys are parked but still visible.
         feed(messages_for("note_on", channel=0, note=60, velocity=80))

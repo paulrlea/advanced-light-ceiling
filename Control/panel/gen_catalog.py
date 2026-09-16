@@ -47,8 +47,11 @@ def main():
     effects = []
     for index, (name, description) in enumerate(engine.effects()):
         engine.select_effect(index)
-        params = [dict(name=p["name"], description=p["description"], min=p["min"], max=p["max"],
-                       default=p["default"], step=p["step"]) for p in engine.params()]
+        # The DLL hands back float32, so 0.66 arrives as 0.6600000262260437. Round it, or knob
+        # values never return exactly to their default.
+        params = [dict(name=p["name"], description=p["description"], min=round(p["min"], 6),
+                       max=round(p["max"], 6), default=round(p["default"], 6),
+                       step=round(p["step"], 6)) for p in engine.params()]
         effects.append(dict(index=index, name=name, description=description, params=params))
     engine.close()
 

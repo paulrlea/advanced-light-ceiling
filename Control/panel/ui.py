@@ -9,6 +9,7 @@ import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+import model as model_mod
 from model import PAGES
 
 BG = QtGui.QColor(14, 15, 18)
@@ -245,7 +246,8 @@ class Header(QtWidgets.QWidget):
         p.setPen(DIM)
         p.drawText(QtCore.QRectF(0, 0, w, h * 0.26),
                    int(QtCore.Qt.AlignmentFlag.AlignVCenter | QtCore.Qt.AlignmentFlag.AlignRight),
-                   "page: " + "   ".join(("[" + x.upper() + "]") if x == m.page else x for x in PAGES))
+                   "page: " + "   ".join(("[" + x.upper() + "]") if x == m.page else x for x in PAGES)
+                   + (f"   knobs {m.knob_bank + 1}/{m.knob_banks()}" if m.knob_banks() > 1 else ""))
         p.setFont(font(h * 0.34, bold=True))
         p.setPen(TEXT)
         p.drawText(QtCore.QRectF(0, h * 0.26, w * 0.6, h * 0.42),
@@ -292,7 +294,8 @@ class PanelWindow(QtWidgets.QWidget):
         pads.setSpacing(6)
         pads.addWidget(self._caption("BANK A · effects"))
         pads.addWidget(self.bank_a, 1)
-        pads.addWidget(self._caption("BANK B · presets (hold to save) and pages"))
+        pads.addWidget(self._caption(
+            "BANK B · toggles · presets (tap recall, hold save) · knob page · more"))
         pads.addWidget(self.bank_b, 1)
 
         middle = QtWidgets.QHBoxLayout()
@@ -335,17 +338,32 @@ class PanelWindow(QtWidgets.QWidget):
             label.setFont(font(self.height() * 0.022))
 
     def _pad_label(self, bank, slot):
+        """(label, highlighted) for one pad. Bank A is the effect list; bank B is fixed:
+        four toggles, two presets, the knob page, then paging."""
         m = self.model
         if bank == "A":
-            if slot < len(m.effects):
-                return m.effects[slot].name, slot == m.effect_index
-            return None, False
-        if slot < 4:
-            return m.preset_names[slot] or "empty", False
-        if slot in (4, 5, 6):
-            page = ("effect", "sound", "global")[slot - 4]
-            return page + " knobs", m.page == page
-        return "save to ceiling", False
+            if slot == model_mod.NEXT_PAGE_PAD and m.effect_pages() > 1:
+                return f"more effects  {m.effect_page + 1}/{m.effect_pages()}", False
+            effect = m.effect_pads()[slot]
+            if effect is None:
+                return None, False
+            return effect.name, effect.index == m.effect_index
+        if slot in model_mod.TOGGLE_PADS:
+            setting = m.toggle_pads()[model_mod.TOGGLE_PADS.index(slot)]
+            if setting is None:
+                return None, False
+            return f"{setting.name}\n{setting.text()}", setting.value >= 0.5
+        if slot in model_mod.PRESET_PADS:
+            index = model_mod.PRESET_PADS.index(slot)
+            return m.preset_names[index] or f"preset {index + 1}\n(hold to save)", False
+        if slot == model_mod.KNOB_PAGE_PAD:
+            return f"knobs: {m.page}", False
+        pages = []
+        if m.knob_banks() > 1:
+            pages.append(f"knobs {m.knob_bank + 1}/{m.knob_banks()}")
+        if m.toggle_pages() > 1:
+            pages.append(f"toggles {m.toggle_page + 1}/{m.toggle_pages()}")
+        return ("more\n" + ", ".join(pages)) if pages else None, False
 
     @QtCore.Slot(str)
     def _on_change(self, topic):
@@ -370,7 +388,7 @@ class PanelWindow(QtWidgets.QWidget):
     def _refresh(self):
         """Low-rate housekeeping: status text that changes on its own, and the highlight fading."""
         m = self.model
-        state = (getattr(self.link, "status", ""), self.midi_status()[1], m.page,
+        state = (getattr(self.link, "status", ""), self.midi_status()[1], m.page, m.knob_bank,
                  m.effect_index, m.message, m.modified)
         if state != self._header_state:
             self._header_state = state

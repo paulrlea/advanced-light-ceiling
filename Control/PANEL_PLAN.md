@@ -82,35 +82,30 @@ performance checks.
 
 The layout follows the controller: pads on the left, knobs on the right, keys along the bottom.
 
-### Knobs: three pages
-Each knob click changes the value by a fixed step (proposed: 1/100 of the parameter's range, or the
-parameter's own `step` if it has one). The controller already sends 2 or more on fast turns; add
-software acceleration only if it feels slow.
+### Knobs: continuous settings only
+On/off settings live on pads, because a knob makes a poor switch. Each knob click moves a value
+by its own `step`, or 1/100 of its range if it has none. The controller sends 2 or more on fast
+turns; add software acceleration only if it feels slow.
 
 | Page | K1–K8 |
 |---|---|
-| **Effect** (default) | The selected effect's parameters in declaration order. Every current effect has ≤ 7, so they fit |
-| **Sound** | The Visualizer's tuning: `range`, `gamma`, `attack`, `release`, `norm`, `normtime`. Later the friendlier Contrast / Smoothness / Bass-treble controls from the README |
+| **Effect** (default) | The selected effect's continuous parameters, in declaration order |
+| **Sound** | The Visualizer's tuning: `range`, `gamma`, `attack`, `release`, `normtime`. Later the friendlier Contrast / Smoothness / Bass-treble controls from the README |
 | **Global** | Master brightness, plus whatever the LED firmware adds (e.g. transition time) |
 
-### Pads: two banks
+### Pads: bank A is the effects, bank B is everything about them
 The panel can't ask which bank the controller is on, so the screen shows **both banks** and
-highlights the one last used. It treats a pad the same in note, CC and PROG mode, so a mode button
-pressed by accident doesn't break anything.
+highlights the one last used. A pad does the same thing in note, CC and PROG mode, so a mode
+button pressed by accident changes nothing. Bank B's positions are **fixed**, so a pad means
+the same thing whatever effect is selected.
 
-| Bank | Pads 1–8 |
-|---|---|
-| **A: effects** | Tap to select an effect (Spectrum bars, Bass ripple, Pulse, Sparkle, Wiring test, 3 free) |
-| **B: presets and pages** | Pads 1–4: preset slots for the current effect (tap = recall, hold 2 s = save). Pads 5–7: knob page Effect / Sound / Global. Pad 8: spare (e.g. save current state to the Teensy) |
-
-### Joystick
-Spring-return, 0–127 per direction, dead zone ~32.
-
-| Direction | Proposed action |
-|---|---|
-| Left / right | Previous / next effect. Triggers once when pushed past ~100, re-arms below 32 |
-| Up | Momentary boost: brightness above the current level, proportional to push |
-| Down | Momentary dim toward blackout, proportional to push |
+| Bank | Pad | Action |
+|---|---|---|
+| **A** | 1–8 | Select an effect. With more than eight effects, pads 1–7 are effects and pad 8 pages |
+| **B** | 1–4 | The current knob page's on/off settings, e.g. `mirror`. Tap to flip; the pad lights when on |
+| **B** | 5–6 | Preset slots for the current effect: tap to recall, hold ~1 s to save |
+| **B** | 7 | Cycle the knobs through effect → sound → global. Hold ~1 s to store the live state on the ceiling |
+| **B** | 8 | "More": next group of knobs, and next page of toggles, when a page has more than fits |
 
 ### Keys: parked (decided 2026-09-15)
 The 25 keys stay unmapped for now. The screen still shows them lighting up as played, so they're
@@ -136,9 +131,9 @@ The screen matches the controller's layout, as a labelled picture of it. **1280�
 │ ├────────┼────────┼────────┼────────┤ │  K4 decay       K5 hue step K6 bgnd  │
 │ │1 Spectr│2 RIPPLE│3 Pulse │4  —    │ │  █████░░ 1.2 s  ██░░ 0.10   █░ 0.05  │
 │ └────────┴────────┴────────┴────────┘ │                                      │
-│ BANK B · presets / pages              │  K7 random      K8  —                │
-│ [5 Effect][6 Sound][7 Global][8  — ]  │  off                                 │
-│ [1 P1   ][2 P2   ][3 P3    ][4  — ]   │                                      │
+│ BANK B · toggles, presets, pages      │  K7 background  K8  —                │
+│ [5 preset1][6 preset2][7 knobs:effect]│  █░ 0.05                             │
+│ [1 mirror ][2 random ][3  —  ][4  — ] │                                      │
 ├───────────────────────────────────────┴──────────────────────────────────────┤
 │ JOY  ◀ prev   ▶ next   ▲ boost   ▼ dim                                       │
 │ ▐█▌█▐▐█▌█▌█▐▐█▌█▐▐█▌█▌█▐   keys light up as played                           │

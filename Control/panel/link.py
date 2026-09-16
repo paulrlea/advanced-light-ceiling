@@ -2,12 +2,15 @@
 
 Commands are coalesced: only the newest value per setting is sent, at most SEND_HZ times a
 second. A knob spin or a joystick sweep therefore can't flood the Teensy (see PANEL_PLAN.md).
+
+SEND_HZ also sets how long a knob turn waits before it leaves the panel, so it's a latency
+floor: 60/s costs a few hundred bytes a second more and halves the wait.
 """
 
 import threading
 import time
 
-SEND_HZ = 30
+SEND_HZ = 60
 TEENSY_VID = 0x16C0
 
 
