@@ -26,9 +26,12 @@ from ui import PanelWindow  # noqa: E402
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--link", choices=["none", "teensy"], default="none",
+    ap.add_argument("--link", choices=["none", "teensy", "sim"], default="none",
                     help="where settings go (default: none, a dry run)")
-    ap.add_argument("--port", help="serial port for --link teensy (default: auto-detect)")
+    ap.add_argument("--port", help="serial port for --link teensy (default: auto-detect), "
+                                   "or TCP port for --link sim (default: 5051)")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="machine running the simulator, for --link sim")
     ap.add_argument("--no-midi", action="store_true", help="don't open the controller")
     ap.add_argument("--size", default="1280x720", help="window size, e.g. 1280x720")
     ap.add_argument("--fullscreen", action="store_true")
@@ -43,7 +46,7 @@ def parse_args():
 def main():
     args = parse_args()
     try:
-        link = link_mod.open_link(args.link, args.port)
+        link = link_mod.open_link(args.link, args.port, args.host)
     except OSError as e:
         print(f"link: {e}", file=sys.stderr)
         link = link_mod.NullLink()

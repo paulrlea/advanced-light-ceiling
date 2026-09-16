@@ -25,6 +25,7 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
+import control_server
 import dsp
 import layout as layouts
 import native
@@ -118,6 +119,7 @@ class Simulator(QtWidgets.QMainWindow):
         self.build_result = None
         self.building = False
         self.onset_flash = self.bass_flash = 0.0
+        self.control = None
 
         self._build_ui()
         self._load_layout_into_form()
@@ -135,6 +137,77 @@ class Simulator(QtWidgets.QMainWindow):
         self.watch_timer = QtCore.QTimer(interval=700)
         self.watch_timer.timeout.connect(self.check_sources_changed)
         self.watch_timer.start()
+
+        if getattr(args, "control_port", 0):
+            self.control = control_server.ControlServer(args.control_host, args.control_port)
+            self.statusBar().showMessage(
+                f"control socket on {args.control_host}:{args.control_port}", 6000)
+
+    # ---------------------------------------------------------------- remote control
+    def handle_command(self, line):
+        """One command from the control socket, applied on the Qt thread. See control_server."""
+        word, _, rest = line.partition(" ")
+        word, rest = word.lower(), rest.strip()
+        if word == "ping":
+            return "ok"
+        if word == "list":
+            return self._describe()
+        if word == "effect":
+            return self._command_effect(rest)
+        if word == "set":
+            name, _, value = rest.partition(" ")
+            try:
+                value = float(value)
+            except ValueError:
+                return f"err '{value}' is not a number"
+            return self._command_set(name.strip(), value)
+        return f"err unknown command '{word}'"
+
+    def _command_effect(self, which):
+        names = [name for name, _ in self.effects]
+        if which.isdigit():
+            index = int(which)
+        else:
+            index = next((i for i, n in enumerate(names) if n.lower() == which.lower()), -1)
+        if not 0 <= index < len(names):
+            return f"err no such effect '{which}' (have: {', '.join(names)})"
+        self._select_effect(index)
+        return f"ok effect {index} {names[index]}"
+
+    def _command_set(self, name, value):
+        if name == "brightness":
+            self.brightness.setValue(int(round(max(0.0, min(1.0, value)) * 100)))
+            return f"ok brightness {value:g}"
+        if name.startswith("fx."):
+            param = name[3:]
+            index = next((k for k, info in enumerate(self.engine.params())
+                          if info["name"] == param), None)
+            if index is None:
+                return f"err '{self.effect_name}' has no parameter '{param}'"
+            self._param_changed(index, value)
+            self._rebuild_param_controls()
+            return f"ok {name} {self.engine.params()[index]['value']:g}"
+        if name in dsp.PARAM_INFO:
+            if not isinstance(self.source, sources.PcAudioSource):
+                return f"err '{name}' needs --source pc (the Teensy owns its own tuning)"
+            self._dsp_param_changed(name, value)
+            self._build_dsp_controls()
+            return f"ok {name} {value:g}"
+        return f"err unknown setting '{name}'"
+
+    def _describe(self):
+        lines = [f"# effect {i} {name}" for i, (name, _) in enumerate(self.effects)]
+        lines.append(f"# selected {self.effect_combo.currentIndex()} {self.effect_name}")
+        for info in self.engine.params():
+            lines.append(f"# param fx.{info['name']} {info['min']:g} {info['max']:g} "
+                         f"{info['default']:g} {info['step']:g} {info['value']:g}")
+        lines.append(f"# param brightness 0 1 1 0 {self.brightness.value() / 100:g}")
+        if isinstance(self.source, sources.PcAudioSource):
+            for name, (lo, hi, step, _) in dsp.PARAM_INFO.items():
+                lines.append(f"# param {name} {lo:g} {hi:g} {dsp.DEFAULT_PARAMS[name]:g} {step:g} "
+                             f"{self.source.processor.params[name]:g}")
+        lines.append("# end")
+        return "\n".join(lines)
 
     # ---------------------------------------------------------------- UI
     def _build_ui(self):
@@ -637,6 +710,8 @@ class Simulator(QtWidgets.QMainWindow):
 
     # ---------------------------------------------------------------- frame loop
     def tick(self):
+        if self.control is not None:
+            self.control.drain(self.handle_command)
         if not self.engine or not hasattr(self, "xy"):
             return
         now = time.perf_counter()
@@ -730,6 +805,8 @@ class Simulator(QtWidgets.QMainWindow):
 
     def closeEvent(self, event):
         self.frame_timer.stop()
+        if self.control is not None:
+            self.control.close()
         self.source.close()
         super().closeEvent(event)
 
@@ -743,6 +820,11 @@ def main():
                     help="set a parameter of the starting effect (repeatable)")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
+    ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
+                    help="accept control-panel commands on this TCP port (see sim/control_server.py)")
+    ap.add_argument("--control-host", default="127.0.0.1",
+                    help="address to bind the control port to; 0.0.0.0 to accept the panel from "
+                         "another machine on a trusted network (default: localhost)")
     args = ap.parse_args()
 
     app = pg.mkQApp("LightCeiling simulator")

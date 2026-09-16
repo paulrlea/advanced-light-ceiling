@@ -26,9 +26,11 @@ screenshot and the tables below as the readable copy, and update all three toget
 
 ## Connection
 
-- **USB MIDI, class-compliant:** no driver on Windows or Linux. Windows lists input `MPK mini 3 0`
-  and output `MPK mini 3 1` (via `mido` + `python-rtmidi`). Linux names will differ, so always find
-  the port by the substring `MPK mini 3`.
+- **USB MIDI, class-compliant:** no driver on Windows or Linux, and verified on both.
+  - **Windows:** input `MPK mini 3 0`, output `MPK mini 3 1`.
+  - **Le Potato (Armbian Debian 13):** input `MPK mini 3:MPK mini 3 MIDI 1 20:0`. The panel opened
+    it with no extra permissions (the `audio` group was already set).
+  - Always find the port by the substring `MPK mini 3`, since the full name differs per system.
 - **One program at a time on Windows:** the editor, a DAW, `midi_listen.py` and the panel can't
   share the port. Linux (ALSA) allows sharing.
 - **Channels:** mido numbers channels from 0, so editor channel 1 = `channel=0` and channel 10 =

@@ -11,6 +11,41 @@ SEND_HZ = 30
 TEENSY_VID = 0x16C0
 
 
+class Outbox:
+    """Coalescing queue: one line per setting per flush, in the order they were first queued.
+
+    Order matters. Selecting an effect is followed by that effect's values, and if the values
+    overtook the `effect` line they would land on the old effect.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._values = {}           # name -> newest value
+        self._order = []            # ("set", name) or ("cmd", text)
+
+    def set(self, name, value):
+        with self._lock:
+            if name not in self._values:
+                self._order.append(("set", name))
+            self._values[name] = value
+
+    def command(self, text):
+        with self._lock:
+            self._order.append(("cmd", text))
+
+    def take(self):
+        with self._lock:
+            lines = []
+            for kind, item in self._order:
+                if kind == "set":
+                    lines.append(f"set {item} {self._values[item]:g}")
+                else:
+                    lines.append(item)
+            self._values.clear()
+            self._order.clear()
+        return lines
+
+
 class NullLink:
     """No hardware: keeps the last commands so the panel can be run and tested on its own."""
 
@@ -67,34 +102,24 @@ class TeensyLink:
         self.log = []
         self.replies = []
         self.sent = 0
-        self._pending = {}                      # name -> value, newest wins
-        self._once = []                         # commands that must not be coalesced
-        self._lock = threading.Lock()
+        self.outbox = Outbox()
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="teensy-link")
         self._thread.start()
 
     def set(self, name, value):
-        with self._lock:
-            self._pending[name] = value
+        self.outbox.set(name, value)
 
     def select_effect(self, index):
-        with self._lock:
-            self._once.append(f"effect {int(index)}")
+        self.outbox.command(f"effect {int(index)}")
 
     def save(self):
-        with self._lock:
-            self._once.append("save")
+        self.outbox.command("save")
 
     def _run(self):
         while not self._stop.is_set():
-            with self._lock:
-                batch = [f"set {n} {v:g}" for n, v in self._pending.items()]
-                batch += self._once
-                self._pending.clear()
-                self._once.clear()
-            for line in batch:
+            for line in self.outbox.take():
                 try:
                     self.serial.write((line + "\n").encode())
                     self.sent += 1
@@ -125,7 +150,78 @@ class TeensyLink:
             pass
 
 
-def open_link(kind, port=None):
+class SimLink:
+    """The simulator's control socket (sim/control_server.py): the same commands as the Teensy,
+    over TCP, so effect control can be built before the LED firmware exists."""
+
+    name = "sim"
+
+    def __init__(self, host="127.0.0.1", port=5051, send_hz=SEND_HZ):
+        import socket
+        self.address = (host, port)
+        self.socket = socket.create_connection(self.address, timeout=3)
+        self.socket.settimeout(1.0)
+        self.connected = True
+        self.status = f"simulator at {host}:{port}"
+        self.replies = []
+        self.sent = 0
+        self._buffer = b""
+        self.outbox = Outbox()
+        self._stop = threading.Event()
+        self._interval = 1.0 / send_hz
+        self._thread = threading.Thread(target=self._run, daemon=True, name="sim-link")
+        self._thread.start()
+
+    def set(self, name, value):
+        self.outbox.set(name, value)
+
+    def select_effect(self, index):
+        self.outbox.command(f"effect {int(index)}")
+
+    def save(self):
+        self.outbox.command("save")            # the simulator has nothing to save; it replies err
+
+    def _run(self):
+        import socket
+        while not self._stop.is_set():
+            for line in self.outbox.take():
+                try:
+                    self.socket.sendall((line + "\n").encode())
+                    self.sent += 1
+                except OSError as e:
+                    self.connected = False
+                    self.status = f"simulator link lost: {e}"
+                    return
+            try:
+                self._buffer += self.socket.recv(4096)
+                while b"\n" in self._buffer:
+                    raw, _, self._buffer = self._buffer.partition(b"\n")
+                    self.replies.append(raw.decode(errors="replace"))
+                    del self.replies[:-50]
+            except socket.timeout:
+                pass
+            except OSError as e:
+                self.connected = False
+                self.status = f"simulator link lost: {e}"
+                return
+            time.sleep(self._interval)
+
+    def poll(self):
+        out, self.replies = self.replies, []
+        return out
+
+    def close(self):
+        self._stop.set()
+        time.sleep(self._interval)
+        try:
+            self.socket.close()
+        except OSError:
+            pass
+
+
+def open_link(kind, port=None, host="127.0.0.1"):
     if kind == "teensy":
         return TeensyLink(port)
+    if kind == "sim":
+        return SimLink(host, int(port or 5051))
     return NullLink()

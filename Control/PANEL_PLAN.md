@@ -59,6 +59,7 @@ Control/panel/
   gen_catalog.py regenerates Control/effect_catalog.json from effects/ (run after changing effects)
   mpk_map.json   CC and note numbers, matching CurrentKeyboard.mpkmini3
   panel_check.py headless checks: replays Control/fixtures/, then drives the model
+  simlink_check.py  end-to-end check: starts the simulator and drives it through SimLink
 ```
 
 ```bash
@@ -66,6 +67,11 @@ python Control/panel/panel_check.py                                  # headless 
 python Control/panel/main.py                                         # dry run on the PC
 python Control/panel/main.py --duration 5 --screenshot shot.png      # automated look
 QT_QPA_PLATFORM=linuxfb ~/panelvenv/bin/python Control/panel/main.py --fullscreen   # Potato
+
+python Control/panel/simlink_check.py                                # panel -> simulator check
+python sim/simulator.py --control-port 5051 &                        # then, on the same machine:
+python Control/panel/main.py --link sim                              #   drive the simulator live
+# across machines: simulator with --control-host 0.0.0.0, panel with --link sim --host <pc-ip>
 ```
 
 Without the controller: keys 1-8 turn that knob up (Shift for down), left/right arrows change
@@ -244,7 +250,7 @@ Two things were needed to get there, and both matter for anything added later:
 | 1 | Skeleton panel: `midi_in` + `model` + screen, `NullLink` | PC | **Done 2026-09-15.** 21 headless checks pass, including a replay of the recorded capture; the screen renders at 1280×720 |
 | 2 | Tune the Visualizer from the MPK over `TeensyLink` using the existing `set` | PC + Teensy | Sound page works. `i` shows no extra overruns or dropped frames during a joystick/knob flood |
 | 3 | Potato smoke test with milestone 1–2 code | Potato | **Part done 2026-09-15:** panel runs fullscreen on `linuxfb`, checks pass, CPU as measured above. Still to do with hardware attached: MIDI port name, first-message drop, serial port |
-| 4 | Effect control via `SimLink`: simulator accepts `effect` / `set fx.*` over a local socket | PC | Effect page, effect pads and presets drive the simulator |
+| 4 | Effect control via `SimLink`: simulator accepts `effect` / `set fx.*` over a socket | PC | **Done 2026-09-15.** `simlink_check.py` passes: pad selects the effect, knobs change its parameters, the simulator's exit report shows the values. Still to try: the Potato's panel driving the PC simulator over the network |
 | 5 | Teensy protocol additions (`list`, `effect`, `save`, reduced `b`) with the LED firmware | Teensy | Panel builds its pages from `list`. Ceiling boots in its saved state |
 | 6 | Deployment hardening: kiosk boot, systemd, read-only root | Potato | Survives a power pull mid-use |
 

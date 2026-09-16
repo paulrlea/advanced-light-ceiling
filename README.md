@@ -292,10 +292,18 @@ python sim/simulator.py --source silence --effect Pulse --set base=0.8   # nothi
 python sim/simulator.py --source recordings/rec_x.npz     # replay a recording
 python sim/simulator.py --layout sim/layouts/20m_spread_10x2m_30cm.json --effect "Bass ripple"
 python sim/simulator.py --duration 12 --screenshot shot.png  # automated check: run, save window, exit
+python sim/simulator.py --control-port 5051                # accept control panel commands (localhost)
 ```
 
 - **Automated runs:** `--duration` runs, saves the screenshot and exits, printing the effect's parameters, the design numbers, and any compiler errors.
   The first build takes ~5–8 s before anything renders, so use `--duration 12` or more.
+
+- **Control socket (`--control-port`):** accepts the same text commands the control panel sends to
+  the Teensy (`effect`, `set fx.<param>`, `set brightness`, `list`), so the panel and its MPK
+  mapping can be tested against real effects before the LED firmware exists. See
+  [sim/control_server.py](sim/control_server.py). It binds to localhost; `--control-host 0.0.0.0`
+  also accepts the panel from another machine, which is unauthenticated, so only on a trusted
+  network. `set range/gamma/...` works only with `--source pc`, which runs the same DSP.
 
 - **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~5–8 s)
   and reloads it without restarting. Effect selection and parameter values carry over.
