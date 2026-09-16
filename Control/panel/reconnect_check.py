@@ -34,6 +34,10 @@ class FakeCeiling:
     def __init__(self, port=0):
         self.lines = []
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform != "win32":
+            # Linux holds a just-closed port in TIME_WAIT, so rebinding it needs this. Windows
+            # doesn't, and there it lets a stale listener keep swallowing connections.
+            self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind(("127.0.0.1", port))
         self.port = self.server.getsockname()[1]
         self.server.listen(1)
@@ -80,7 +84,7 @@ def main():
     port = ceiling.port
     resyncs = []
     link = SimLink(port=port)
-    link.on_reconnect = lambda: resyncs.append(1)
+    link.on_reconnect = lambda *_snapshot: resyncs.append(1)   # link passes a state snapshot
     link.set("fx.hue", 0.5)
     time.sleep(1.0)
     check("sends while connected", "set fx.hue 0.5" in ceiling.lines, str(ceiling.lines))
