@@ -355,7 +355,7 @@ class PanelWindow(QtWidgets.QWidget):
             return f"{setting.name}\n{setting.text()}", setting.value >= 0.5
         if slot in model_mod.PRESET_PADS:
             index = model_mod.PRESET_PADS.index(slot)
-            return m.preset_names[index] or f"preset {index + 1}\n(hold to save)", False
+            return m.preset_names[index] or f"preset {index + 1}", False
         if slot == model_mod.KNOB_PAGE_PAD:
             return f"knobs: {m.page}", False
         pages = []
