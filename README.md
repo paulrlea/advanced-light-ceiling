@@ -306,10 +306,13 @@ order was set on 2026-09-16, before any firmware used the numbers; append new ef
 | 13 | Chase | Reverse | Bars chase across (or along) the strips at the `bpm`: sweep, bounce, centre-out or fill; kicks punch. Plays in silence |
 | 14 | Tunnel | Pulse | Rectangles or circles rush into the centre at the `bpm`; kicks shove them out. Plays in silence |
 | 15 | Build & drop | Drop | Hold to build (light closes in, glitter speeds up), release to drop (burst, then blocks and shockwaves on kicks). `auto_drop` also follows the bass dropping out and returning |
-| 16 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
+| 16 | Kick rush | Rush | Dark until a hard kick sends a fast white bar down the length of every strip at once (`threshold` picks how hard; `tint` for palette colour) |
+| 17 | Bounce roll | Roll | Kicks shoot curved waves across the strips, alternating direction; a smoothed estimate of the bass note steers the colour and a dim glow column, so rolling basslines slide them |
+| | **Page 4: diagnostics** | | |
+| 18 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
 
 **Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on
-(verified 2026-09-16 with all 17 effects: 99 kB code, 41 kB RAM1 variables). Nothing on the Teensy
+(verified 2026-09-16 with all 17 effects; still clean with 19: 99 kB code, 41 kB RAM1 variables). Nothing on the Teensy
 uses it yet (LED output firmware is a next step).
 Run from the repo root:
 

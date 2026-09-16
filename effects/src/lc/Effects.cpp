@@ -3,9 +3,11 @@
 #include "effects/Aurora.h"
 #include "effects/BassRipple.h"
 #include "effects/BeatTiles.h"
+#include "effects/BounceRoll.h"
 #include "effects/BuildDrop.h"
 #include "effects/Chase.h"
 #include "effects/Fire.h"
+#include "effects/KickRush.h"
 #include "effects/Lava.h"
 #include "effects/Pulse.h"
 #include "effects/Rain.h"
@@ -37,20 +39,25 @@ BassRipple bassRipple;
 Chase chase;
 Tunnel tunnel;
 BuildDrop buildDrop;
+KickRush kickRush;
+BounceRoll bounceRoll;
 WiringTest wiringTest;
 
 // Menu order in the simulator, effect numbers on the Teensy, and the control panel's bank A pads
 // (six per page). Grouped by energy, one page each; the wiring test goes last.
 //
-// Set 2026-09-16, before any LED firmware used the numbers. From now on append new effects at the
-// end so existing numbers (and the pads the DJ has learned) don't change.
+// Set 2026-09-16, before any LED firmware used the numbers (Kick rush and Bounce roll joined page 3
+// the same day, moving Wiring test to page 4). From now on append new effects at the end so existing
+// numbers (and the pads the DJ has learned) don't change.
 Effect* const kEffects[] = {
     // Page 1: warm-up, cool-down and house lights
     &solid, &aurora, &lava, &rainbowFlow, &rain, &fire,
     // Page 2: groove
     &pulse, &sparkle, &spectrumBars, &waterfall, &stereoCollide, &beatTiles,
-    // Page 3: peak time, then diagnostics
-    &bassRipple, &chase, &tunnel, &buildDrop, &wiringTest,
+    // Page 3: peak time
+    &bassRipple, &chase, &tunnel, &buildDrop, &kickRush, &bounceRoll,
+    // Page 4: diagnostics
+    &wiringTest,
 };
 }  // namespace
 
