@@ -11,32 +11,38 @@ autologin.conf               getty override: log roof in on tty1 without a passw
 panel-watchdog.sh            restarts a panel whose heartbeat has gone stale (a stuck panel)
 panel-watchdog.service/.timer  run the watchdog every 30 s
 lightceiling-panel.service   the systemd alternative to the kiosk
+bin/panel-*.sh               the everyday scripts, linked into the home folder (below)
+install-home-scripts.sh      (re)creates those links
 ```
 
-## Starting it by hand
+## Scripts in the home folder
 
-```bash
-~/LightCeiling/Control/deploy/panel-kiosk.sh
-```
+Installed on the Potato as links in `/home/roof`, pointing at `Control/deploy/bin/`, so they
+update with the code. Reinstall them with `sh ~/LightCeiling/Control/deploy/install-home-scripts.sh`.
 
-on the Potato's own keyboard and screen. Over SSH that paints the screen too, but the keyboard
-stays with the console. The bare command, without the restart loop, is:
+| Script | What it does |
+|---|---|
+| `~/panel-start.sh` | Start the panel on the screen, restarting it after a crash. `--once` runs it a single time, with no restart loop |
+| `~/panel-stop.sh` | Stop it cleanly (the same as Esc). Forces it after 5 s if it's stuck |
+| `~/panel-restart.sh` | Restart it, e.g. after updating the code. Under the kiosk it's back in ~3 s |
+| `~/panel-status.sh` | Running or not, what started it, the link, heartbeat health, auto-login, watchdog, last log lines |
+| `~/panel-logs.sh` | Watchdog restarts from today, then follow the panel's log (Ctrl+C to stop following) |
+| `~/panel-link.sh teensy` / `sim [host]` / `none` | Choose what the panel controls; applies on the next start (`~/panel-restart.sh`) |
+| `~/panel-autologin-on.sh` | Log in and start the panel at boot. Asks first, since the console then has a sudo shell |
+| `~/panel-autologin-off.sh` | Back to a normal login prompt at boot |
+
+All of them work over SSH as well as on the Potato's own keyboard. Started over SSH, the panel still
+appears on the Potato's screen, but the keyboard input stays with the console.
+
+**Stopping it:** `Esc`, `Ctrl+C` or `Ctrl+Q` on the keyboard, `Ctrl+C` in the terminal that
+started it, `~/panel-stop.sh`, or `kill <pid>`. All of these exit cleanly with code 0 and a
+`panel exiting` line in the log, and the kiosk then drops to a shell instead of restarting. (Before
+2026-09-16 Ctrl+C did nothing: Qt's event loop never let Python see the signal.)
+
+The bare command underneath, for reference:
 
 ```bash
 cd ~/LightCeiling && QT_QPA_PLATFORM=linuxfb ~/panelvenv/bin/python Control/panel/main.py --link teensy --fullscreen
-```
-
-**Stopping it:** `Esc`, `Ctrl+C` or `Ctrl+Q` on the keyboard, `Ctrl+C` in the terminal that
-started it, or `kill <pid>`. All of these exit cleanly with code 0 and a `panel exiting` line in the
-log, and the kiosk then drops to a shell instead of restarting. (Before 2026-09-16 Ctrl+C did
-nothing: Qt's event loop never let Python see the signal.)
-
-**Choosing the link:** the kiosk defaults to `--link teensy`, which waits for the Teensy and
-connects whenever it appears. To drive the simulator on the PC instead:
-
-```bash
-mkdir -p ~/.config/lightceiling
-echo 'PANEL_ARGS="--link sim --host 192.168.1.164"' > ~/.config/lightceiling/panel.env
 ```
 
 ## Kiosk install (done on the Potato 2026-09-16, except auto-login)
@@ -50,14 +56,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now panel-watchdog.timer
 ```
 
 **Auto-login** is the last step, and deliberately a manual one: it means anyone at the Potato's
-keyboard gets a shell as `roof`, who has passwordless sudo.
-
-```bash
-sudo install -D -m 644 ~/LightCeiling/Control/deploy/autologin.conf /etc/systemd/system/getty@tty1.service.d/autologin.conf
-sudo systemctl daemon-reload && sudo reboot
-```
-
-To undo it: `sudo rm -r /etc/systemd/system/getty@tty1.service.d && sudo systemctl daemon-reload`.
+keyboard gets a shell as `roof`, who has passwordless sudo. Run `~/panel-autologin-on.sh` (it asks
+first), then `sudo reboot`. `~/panel-autologin-off.sh` undoes it.
 
 ## What happens when
 
