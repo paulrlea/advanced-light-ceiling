@@ -23,9 +23,16 @@ PAGES = ("effect", "sound", "global")
 TOGGLE_PADS = (0, 1, 2, 3)          # on/off settings of the current page (knobs suit these badly)
 PRESET_PADS = (4, 5)                # tap to recall, hold to save
 KNOB_PAGE_PAD = 6                   # cycles the knobs through effect / sound / global
-NEXT_PAGE_PAD = 7                   # both banks: next page, when that bank has more than fits
-PRESET_SLOTS = len(PRESET_PADS)
+NEXT_PAGE_PAD = 7                   # paging, or a third preset slot when nothing needs paging
+PRESET_SLOTS = 3                    # the two fixed slots plus pad B8 when it is free
 HOLD_S = 1.0                        # press longer than this to save instead of recall
+
+# Bank A: pad 5 is the hold-to-strobe, pad 8 pages, so effects take the other six.
+STROBE_PAD = 4
+EFFECT_PADS = (0, 1, 2, 3, 5, 6)
+RESERVED_KNOB = "strobe_bpm"        # K1 on every page, so a strobe is always one move away
+KNOBS_PER_PAGE = 7                  # K2-K8; K1 is reserved
+ARM_S = 5.0                         # tap a pad to preview, tap again within this to switch
 EFFECT_STEP = 0.7                   # joystick push that counts as "next effect"
 REARM = 0.1
 
@@ -85,6 +92,7 @@ class Effect:
     name: str
     description: str
     settings: list = field(default_factory=list)
+    preview: list = field(default_factory=list)   # still frame rows of "#rrggbb" (gen_catalog.py)
 
 
 def _slug(text):
@@ -98,12 +106,14 @@ class Model:
         self.preset_dir = pathlib.Path(preset_dir)
         self.effects = [
             Effect(e["index"], e["name"], e["description"],
-                   [Setting(group="effect", **p) for p in e["params"]])
+                   [Setting(group="effect", **p) for p in e["params"]], e.get("preview", []))
             for e in catalog["effects"]
         ]
         self.sound = [Setting(group="sound", **p) for p in catalog["sound_params"]]
         self.globals = [Setting(group="global", **p) for p in catalog["global_params"]]
         self.effect_index = 0
+        self.armed_effect = None        # (index, armed_at): previewed, waiting for the second tap
+        self.strobing = False
         self.page = "effect"
         self.knob_bank = 0              # which group of 8 knobs, for pages with many settings
         self.effect_page = 0            # bank A page, when there are more effects than pads
@@ -115,12 +125,22 @@ class Model:
         self.pads_down = set()
         self.preset_names = [None] * PRESET_SLOTS
         self.modified = False           # values changed since the preset was recalled
-        self.message = ""               # one line of feedback for the status area
+        self._message = ""              # one line of feedback for the message lane
+        self.message_at = 0.0
         self._armed = {"left": True, "right": True}
         self._pad_down_at = {}
         self._boost_base = None
         self._listeners = []
         self._load_preset_names()
+
+    @property
+    def message(self):
+        return self._message
+
+    @message.setter
+    def message(self, text):
+        self._message = text
+        self.message_at = time.monotonic()
 
     # -- subscription ----------------------------------------------------------------
     def listen(self, callback):
@@ -141,34 +161,71 @@ class Model:
             return self.effect.settings
         return self.sound if page == "sound" else self.globals
 
-    def knob_settings(self, page=None):
-        """The continuous settings of a page: what the knobs control."""
-        return [s for s in self.all_page_settings(page) if not s.is_toggle]
-
     def toggles(self, page=None):
         """The on/off settings of a page: what bank B's pads control."""
         return [s for s in self.all_page_settings(page) if s.is_toggle]
 
     def knob_banks(self, page=None):
-        """How many groups of 8 knobs the page needs."""
-        return max(1, -(-len(self.knob_settings(page)) // 8))
+        """How many groups the page needs. K1 is reserved, so a group is seven settings."""
+        return max(1, -(-len(self.knob_settings(page)) // KNOBS_PER_PAGE))
 
     def page_settings(self, page=None):
+        """The eight knobs: K1 is always the strobe rate, K2-K8 are the page's own."""
         settings = self.knob_settings(page)
         bank = self.knob_bank if page in (None, self.page) else 0
         bank = min(bank, self.knob_banks(page) - 1)
-        return settings[bank * 8:(bank + 1) * 8]
+        group = settings[bank * KNOBS_PER_PAGE:(bank + 1) * KNOBS_PER_PAGE]
+        return [self.setting(RESERVED_KNOB, "global")] + group
+
+    def knob_settings(self, page=None):
+        """The continuous settings of a page: what K2-K8 control (never the reserved knob)."""
+        return [s for s in self.all_page_settings(page)
+                if not s.is_toggle and s.name != RESERVED_KNOB]
 
     # -- what each pad means right now ---------------------------------------------
     def effect_pads(self):
-        """Bank A: (effect or None) per pad, for the current effect page."""
-        size = 8 if len(self.effects) <= 8 else NEXT_PAGE_PAD
-        start = self.effect_page * size
-        page = self.effects[start:start + size]
-        return [page[i] if i < len(page) else None for i in range(size)] +                ([None] * (8 - size))
+        """Bank A: (effect or None) per pad. Pad 5 is the strobe and pad 8 pages, so the effects
+        sit on the other six."""
+        start = self.effect_page * len(EFFECT_PADS)
+        page = self.effects[start:start + len(EFFECT_PADS)]
+        pads = [None] * 8
+        for slot, effect in zip(EFFECT_PADS, page):
+            pads[slot] = effect
+        return pads
 
     def effect_pages(self):
-        return max(1, -(-len(self.effects) // NEXT_PAGE_PAD)) if len(self.effects) > 8 else 1
+        return max(1, -(-len(self.effects) // len(EFFECT_PADS)))
+
+    def preview_effect(self):
+        """What the preview pane shows: the armed effect while one is waiting for its second
+        tap, otherwise whatever is running."""
+        if self.armed_effect is not None:
+            return self.effects[self.armed_effect[0]]
+        return self.effect
+
+    def arm_remaining(self):
+        """Seconds left to confirm an armed effect, or None."""
+        if self.armed_effect is None:
+            return None
+        left = ARM_S - (time.monotonic() - self.armed_effect[1])
+        if left <= 0:
+            return None
+        return left
+
+    def expire_arm(self):
+        """Called from the UI's slow tick; True if an arming window just lapsed."""
+        if self.armed_effect is not None and self.arm_remaining() is None:
+            self.armed_effect = None
+            self.message = "preview timed out"
+            return True
+        return False
+
+    def preset_pads(self):
+        """Which bank B pads are preset slots right now (B8 joins when nothing needs paging)."""
+        return PRESET_PADS + ((NEXT_PAGE_PAD,) if self.b8_role() == "preset" else ())
+
+    def b8_role(self):
+        return "page" if self.knob_banks() > 1 or self.toggle_pages() > 1 else "preset"
 
     def toggle_pads(self):
         """Bank B pads 1-4: the current page's on/off settings, paged if there are more."""
@@ -205,7 +262,9 @@ class Model:
         s = settings[event.index]
         new = s.clamped(s.value + event.delta * s.nudge)
         if new != s.value:
+            was = s.text()
             s.value = new
+            self.message = f"K{event.index + 1} {s.name} · {was} → {s.text()}"
             self._send(s)
             if s.group == "effect":
                 self.modified = True
@@ -218,25 +277,56 @@ class Model:
         if event.pressed:
             self.pads_down.add(key)
             self._pad_down_at[key] = time.monotonic()
+            if event.bank == "A" and event.index == STROBE_PAD:
+                self._strobe(True)
             self._emit("pads")
             return
         self.pads_down.discard(key)
         held = time.monotonic() - self._pad_down_at.get(key, time.monotonic())
+        if event.bank == "A" and event.index == STROBE_PAD:
+            self._strobe(False)
+            self._emit("pads")
+            return
         if event.bank == "A":
             self._bank_a(event.index)
         else:
             self._bank_b(event.index, held)
         self._emit("pads")
 
+    def _strobe(self, on):
+        """Pad A5 is a hold-to-strobe, live on every page and every effect."""
+        if on == self.strobing:
+            return
+        self.strobing = on
+        rate = self.setting(RESERVED_KNOB, "global")
+        if self.link is not None:
+            if on and rate is not None:
+                self.link.set(rate.command, rate.value)
+            self.link.set("strobe", 1 if on else 0)
+        self.message = f"strobe {'on' if on else 'off'}"
+        self._emit("pads")
+
     def _bank_a(self, index):
-        if index == NEXT_PAGE_PAD and self.effect_pages() > 1:
-            self.effect_page = (self.effect_page + 1) % self.effect_pages()
-            self.message = f"effects {self.effect_page + 1}/{self.effect_pages()}"
-            self._emit("page")
+        if index == NEXT_PAGE_PAD:
+            if self.effect_pages() > 1:
+                self.effect_page = (self.effect_page + 1) % self.effect_pages()
+                self.message = f"effects {self.effect_page + 1}/{self.effect_pages()}"
+                self._emit("page")
             return
         effect = self.effect_pads()[index]
-        if effect is not None:
+        if effect is None:
+            return
+        if effect.index == self.effect_index:       # already running: just clear any preview
+            self.armed_effect = None
+            self._emit("preview")
+            return
+        if self.armed_effect is not None and self.armed_effect[0] == effect.index                 and self.arm_remaining() is not None:
+            self.armed_effect = None                # second tap inside the window: go
             self.select_effect(effect.index)
+            return
+        self.armed_effect = (effect.index, time.monotonic())
+        self.message = f"tap pad {index + 1} again for {effect.name}"
+        self._emit("preview")
 
     def _bank_b(self, index, held):
         if index in TOGGLE_PADS:
@@ -249,8 +339,8 @@ class Model:
                 self.modified = True
             self.message = f"{setting.name}: {setting.text()}"
             self._emit("knobs")
-        elif index in PRESET_PADS:
-            slot = PRESET_PADS.index(index)
+        elif index in self.preset_pads():
+            slot = self.preset_pads().index(index)
             self.save_preset(slot) if held >= HOLD_S else self.recall_preset(slot)
         elif index == KNOB_PAGE_PAD:
             if held >= HOLD_S:                      # hold: store the live state on the ceiling
@@ -263,7 +353,7 @@ class Model:
             self.toggle_page = 0
             self.message = f"knobs: {self.page}"
             self._emit("page")
-        elif index == NEXT_PAGE_PAD:
+        elif index == NEXT_PAGE_PAD:                # only reached when B8 is the paging pad
             if self.knob_banks() > 1:
                 self.knob_bank = (self.knob_bank + 1) % self.knob_banks()
             if self.toggle_pages() > 1:
@@ -310,8 +400,10 @@ class Model:
             self.link.select_effect(index)
             for s in self.effect.settings:
                 self.link.set(s.command, s.value)
+        self.armed_effect = None
         self.message = f"effect: {self.effect.name}"
         self._emit("effect")
+        self._emit("preview")
 
     def set_page(self, page, bank=0):
         if page in PAGES:

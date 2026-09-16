@@ -175,6 +175,10 @@ class Simulator(QtWidgets.QMainWindow):
         return f"ok effect {index} {names[index]}"
 
     def _command_set(self, name, value):
+        if name in ("strobe", "strobe_bpm"):
+            # The panel's reserved strobe (pad A5 / K1). The simulator has no strobe of its own;
+            # accept it so the panel isn't answered with errors while testing the mapping.
+            return f"ok {name} {value:g} (no strobe in the simulator)"
         if name == "brightness":
             self.brightness.setValue(int(round(max(0.0, min(1.0, value)) * 100)))
             return f"ok brightness {value:g}"

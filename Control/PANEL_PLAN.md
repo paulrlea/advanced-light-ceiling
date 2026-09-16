@@ -82,30 +82,35 @@ performance checks.
 
 The layout follows the controller: pads on the left, knobs on the right, keys along the bottom.
 
-### Knobs: continuous settings only
-On/off settings live on pads, because a knob makes a poor switch. Each knob click moves a value
-by its own `step`, or 1/100 of its range if it has none. The controller sends 2 or more on fast
-turns; add software acceleration only if it feels slow.
+### Knobs: K1 reserved, K2–K8 continuous settings
+On/off settings live on pads, because a knob makes a poor switch. Each knob click moves a value by
+its own `step`, or 1/100 of its range if it has none.
 
-| Page | K1–K8 |
-|---|---|
-| **Effect** (default) | The selected effect's continuous parameters, in declaration order |
-| **Sound** | The Visualizer's tuning: `range`, `gamma`, `attack`, `release`, `normtime`. Later the friendlier Contrast / Smoothness / Bass-treble controls from the README |
-| **Global** | Master brightness, plus whatever the LED firmware adds (e.g. transition time) |
+- **K1 is always `strobe_bpm`**, on every page and every effect, so a manual strobe is one move
+  away. K2–K8 carry the page's seven continuous settings, paged when there are more.
+- **Pages:** *effect* (the selected effect's parameters), *sound* (`range`, `gamma`, `attack`,
+  `release`, `normtime`), *global* (master brightness).
 
 ### Pads: bank A is the effects, bank B is everything about them
-The panel can't ask which bank the controller is on, so the screen shows **both banks** and
-highlights the one last used. A pad does the same thing in note, CC and PROG mode, so a mode
-button pressed by accident changes nothing. Bank B's positions are **fixed**, so a pad means
-the same thing whatever effect is selected.
+Both banks are always drawn, at equal weight, because the software cannot know which bank the
+controller is on. Bank B's positions are fixed, so a pad means the same thing whatever effect is
+selected.
 
 | Bank | Pad | Action |
 |---|---|---|
-| **A** | 1–8 | Select an effect. With more than eight effects, pads 1–7 are effects and pad 8 pages |
-| **B** | 1–4 | The current knob page's on/off settings, e.g. `mirror`. Tap to flip; the pad lights when on |
+| **A** | 1–4, 6–7 | Effects. **Two taps within 5 s**: the first previews, the second switches. Another pad or the timeout cancels |
+| **A** | 5 | **Hold to strobe.** Live on every page; never selects an effect |
+| **A** | 8 | Next page of effects, when there are more than six |
+| **B** | 1–4 | The current page's on/off settings. Tap to flip; the pad lights when on |
 | **B** | 5–6 | Preset slots for the current effect: tap to recall, hold ~1 s to save |
-| **B** | 7 | Cycle the knobs through effect → sound → global. Hold ~1 s to store the live state on the ceiling |
-| **B** | 8 | "More": next group of knobs, and next page of toggles, when a page has more than fits |
+| **B** | 7 | Cycle the knob page; the pad names where the next tap lands. Hold ~1 s to store the live state on the ceiling |
+| **B** | 8 | A third preset slot, or paging when a page has more knobs or toggles than fit |
+
+### Preview, not a live mirror
+The right pane shows a **still frame of the effect**, rendered offline from the real effect library
+by `panel/gen_catalog.py` and stored in `effect_catalog.json`. It shows whatever is running, and
+switches to the *armed* effect between the two taps — so you see what you are about to launch
+before it goes live. Being a still, it costs nothing to draw and never animates.
 
 ### Keys: parked (decided 2026-09-15)
 The 25 keys stay unmapped for now. The screen still shows them lighting up as played, so they're
@@ -115,37 +120,30 @@ ready when effects need them. Ideas for later:
    `Show`-level hue shift, or a naming convention).
 2. **Triggers:** a key fires a flash or burst, with velocity as strength (needs an effect API hook).
 
-## Screen layout (*proposed*)
+## Screen layout
 
-The screen matches the controller's layout, as a labelled picture of it. **1280×720** (decided).
+Designed in Claude Design; the artboards and the spec that governs the implementation are in
+[design/](design/):
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ ● Teensy  ● MPK   86 frames/s   AGC −22 dB                  Page: EFFECT     │
-│ EFFECT  Bass ripple                         PRESET  Warm rings (modified)    │
-│ ▁▂▃▅▇▆▅▃▂▂▁▁▂▃▂▁▁  (optional small spectrum, ≤30 fps)                        │
-├───────────────────────────────────────┬──────────────────────────────────────┤
-│ BANK A · effects                      │  K1 threshold   K2 speed    K3 width │
-│ ┌────────┬────────┬────────┬────────┐ │  ███████░░ 0.42 ████░░ 120  ███░ 18  │
-│ │5 Sparkl│6 Wiring│7  —    │8  —    │ │                                      │
-│ ├────────┼────────┼────────┼────────┤ │  K4 decay       K5 hue step K6 bgnd  │
-│ │1 Spectr│2 RIPPLE│3 Pulse │4  —    │ │  █████░░ 1.2 s  ██░░ 0.10   █░ 0.05  │
-│ └────────┴────────┴────────┴────────┘ │                                      │
-│ BANK B · toggles, presets, pages      │  K7 background  K8  —                │
-│ [5 preset1][6 preset2][7 knobs:effect]│  █░ 0.05                             │
-│ [1 mirror ][2 random ][3  —  ][4  — ] │                                      │
-├───────────────────────────────────────┴──────────────────────────────────────┤
-│ JOY  ◀ prev   ▶ next   ▲ boost   ▼ dim                                       │
-│ ▐█▌█▐▐█▌█▌█▐▐█▌█▐▐█▌█▌█▐   keys light up as played                           │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+| File | What it is |
+|---|---|
+| `panel_implementation.md` | The spec the code follows: tokens, geometry, every component, repaint discipline. **Where this file and that disagree, that one wins** |
+| `Mockup_2a.png` / `Mockup_2a2.png` | Resting, and a knob just turned |
+| `Mockup_2b.png` | The two-tap confirm window |
+| `UI_BRIEF.md` | The brief the design answered |
 
-- **Knob readouts** show name, bar and value with units. The one just turned is highlighted
-  for ~1 s, with its description underneath.
-- **Pad labels** come from the effect list and presets. The active effect is highlighted.
-- **Dark theme:** the panel sits in a room lit by the ceiling.
-- **Spectrum strip:** the most expensive element. It stays optional and gets tested on the Potato
-  before it's kept (see [Performance](#performance)).
+Shape at 1280×720: a status strip; a left column with both pad banks and a reserved block; a right
+column with the eight knob cells, the preview pane and the key strip; a bottom bar with the message
+lane and the joystick row. Everything scales from one factor, `s = height / 720`.
+
+**Two departures from the spec, decided 2026-09-15:**
+- **The right pane is a still preview, not a live ceiling mirror** (see above). No streamed frames,
+  nothing animating.
+- **The reserved block stays empty** for now. It is drawn as an outlined area, waiting for a job.
+
+**Fonts:** the design is drawn in Archivo, which Debian 13 does not package; the panel falls back
+to DejaVu Sans and shrinks labels to fit before eliding them. Installing Archivo on the Potato
+would match the artboards exactly.
 
 ## Panel ↔ Teensy protocol (*proposed*; finalized with the LED firmware)
 
@@ -223,6 +221,10 @@ Two things were needed to get there, and both matter for anything added later:
    - **Fallback:** the `cage` kiosk compositor.
    - **Note:** run from SSH, linuxfb prints "Failed to open tty (Permission denied)" and still
      paints. The systemd service will own a VT, so give it one.
+   - **One framebuffer, one panel.** Two `linuxfb` processes both paint to `/dev/fb0` and the
+     screen becomes a mix of the two. Copying files to the Potato does not restart the running
+     panel either: `pkill -f Control/panel/main.py` first, then start the new one. Take
+     screenshots on the PC, or stop the live panel before grabbing one on the board.
 3. **Setup:** copy or clone the repo, create a venv,
    `pip install pyside6 mido python-rtmidi pyserial`.
    System packages (verified needed on Armbian minimal): `build-essential`, `python3-dev`,

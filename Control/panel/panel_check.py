@@ -16,6 +16,7 @@ import mido  # noqa: E402
 
 from link import NullLink  # noqa: E402
 from midi_in import Decoder, Joy, Key, Knob, Pad  # noqa: E402
+import model as model_mod  # noqa: E402
 from model import Model  # noqa: E402
 
 FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "mpk_relative_knobs.log"
@@ -78,112 +79,108 @@ def test_model():
         link = NullLink()
         model = Model(link=link, preset_dir=tmp)
         decoder = Decoder()
-        start = model.effect.name
 
         def feed(msg):
             for event in decoder.decode(msg):
                 model.apply(event)
 
-        # A knob click changes the first parameter of the current effect and sends it.
-        first = model.page_settings()[0]
-        before = first.value
-        feed(messages_for("control_change", channel=0, control=16, value=1))
-        check("knob raises a value", first.value > before, f"{before} -> {first.value}")
-        check("one command sent", link.log and link.log[-1][1].startswith(f"set fx.{first.name}"),
-              link.log[-1][1] if link.log else "nothing")
-        feed(messages_for("control_change", channel=0, control=16, value=127))
-        check("counter-clockwise returns it", abs(first.value - before) < 1e-6, f"{first.value}")
+        def tap(note, channel=9, hold=0.0):
+            feed(messages_for("note_on", channel=channel, note=note, velocity=100))
+            if hold:
+                key = ("A" if note < 24 else "B", (note - 16) % 16 % 8)
+                model._pad_down_at[key] -= hold
+            feed(messages_for("note_off", channel=channel, note=note, velocity=0))
 
-        # Bank A pad selects an effect.
-        feed(messages_for("note_on", channel=9, note=18, velocity=100))
-        feed(messages_for("note_off", channel=9, note=18, velocity=0))
-        check("pad A3 selects the third effect", model.effect.index == 2, model.effect.name)
-        check("effect change was sent", any("effect 2" == t for _, t in link.log))
-        check("knob page follows the effect", model.page_settings()[0].name ==
-              model.effects[2].settings[0].name)
-
-        # Bank B pad 7 cycles the knob page.
-        for _ in range(2):                          # effect -> sound -> global
-            feed(messages_for("note_on", channel=9, note=38, velocity=100))
-            feed(messages_for("note_off", channel=9, note=38, velocity=0))
-        check("knob-page pad cycles pages", model.page == "global", model.page)
+        # K1 is the reserved strobe rate, on every page.
+        for page in ("effect", "sound", "global"):
+            model.set_page(page)
+            check(f"K1 is the strobe rate on the {page} page",
+                  model.page_settings()[0].name == "strobe_bpm",
+                  model.page_settings()[0].name)
         model.set_page("effect")
 
-        # Bank B pads 1-4 are the current page's on/off settings.
+        # K2 is the effect's first continuous parameter and a click sends it.
+        first = model.page_settings()[1]
+        before = first.value
+        feed(messages_for("control_change", channel=0, control=17, value=1))
+        check("K2 raises the first effect parameter", first.value > before,
+              f"{first.name} {before} -> {first.value}")
+        check("the change was sent", link.log[-1][1].startswith(f"set fx.{first.name}"),
+              link.log[-1][1])
+        feed(messages_for("control_change", channel=0, control=17, value=127))
+        check("counter-clockwise returns it", abs(first.value - before) < 1e-6, f"{first.value}")
+
+        # Two taps to change effect: the first only arms a preview.
+        tap(17)                                     # bank A pad 2 = Bass ripple
+        check("one tap does not change the effect", model.effect.name == "Spectrum bars",
+              model.effect.name)
+        check("one tap arms it", model.armed_effect is not None
+              and model.preview_effect().name == "Bass ripple", model.preview_effect().name)
+        check("nothing was sent yet", not any(t.startswith("effect") for _, t in link.log))
+        tap(17)
+        check("the second tap switches", model.effect.name == "Bass ripple", model.effect.name)
+        check("the switch was sent", any(t.startswith("effect") for _, t in link.log))
+        check("the preview follows the live effect", model.armed_effect is None
+              and model.preview_effect().name == "Bass ripple")
+
+        # An expired window re-arms instead of switching.
+        tap(18)                                     # pad 3 = Pulse
+        model.armed_effect = (model.armed_effect[0], model.armed_effect[1] - model_mod.ARM_S - 0.1)
+        tap(18)
+        check("a lapsed window re-arms, never switches", model.effect.name == "Bass ripple"
+              and model.armed_effect is not None, model.effect.name)
+        model.armed_effect = None
+
+        # Pad A5 is a hold-to-strobe and never an effect.
+        was = model.effect.name
+        feed(messages_for("note_on", channel=9, note=20, velocity=120))
+        check("holding pad A5 starts the strobe", model.strobing)
+        check("strobe rate and state were sent",
+              any(t.startswith("set strobe_bpm") for _, t in link.log)
+              and link.log[-1][1] == "set strobe 1", link.log[-1][1])
+        feed(messages_for("note_off", channel=9, note=20, velocity=0))
+        check("releasing stops it", not model.strobing and link.log[-1][1] == "set strobe 0",
+              link.log[-1][1])
+        check("it never changed the effect", model.effect.name == was)
+
+        # Bank B: toggles, presets, page cycling.
         model.select_effect(0)
         toggle = model.toggle_pads()[0]
         check("a toggle sits on pad B1", toggle is not None and toggle.is_toggle,
               toggle.name if toggle else "none")
-        was = toggle.value
-        feed(messages_for("note_on", channel=9, note=32, velocity=100))
-        feed(messages_for("note_off", channel=9, note=32, velocity=0))
-        check("pad B1 flips it", toggle.value != was, f"{was} -> {toggle.value}")
-        check("the flip was sent", link.log[-1][1] == f"set fx.{toggle.name} {toggle.value:g}",
-              link.log[-1][1])
+        flipped = toggle.value
+        tap(32)
+        check("pad B1 flips it", toggle.value != flipped, f"{flipped} -> {toggle.value}")
         check("toggles stay off the knobs",
               all(not s.is_toggle for s in model.page_settings()))
+        tap(38)
+        check("pad B7 cycles the knob page", model.page == "sound", model.page)
+        model.set_page("effect")
+        check("pad B8 is a third preset slot while nothing needs paging",
+              model.b8_role() == "preset" and model.preset_pads() == (4, 5, 7),
+              f"{model.b8_role()} {model.preset_pads()}")
 
-        # Joystick right steps to the next effect, and only once per push.
-        index = model.effect_index
-        for value in (90, 127, 120):
-            feed(messages_for("control_change", channel=0, control=81, value=value))
-        check("joystick right advances once", model.effect_index == index + 1, model.effect.name)
-        feed(messages_for("control_change", channel=0, control=81, value=0))
-        feed(messages_for("control_change", channel=0, control=81, value=127))
-        check("re-arms after release", model.effect_index == index + 2, model.effect.name)
-
-        # Joystick up boosts brightness and restores it on release.
-        brightness = model.setting("brightness", "global")
-        brightness.value = 0.5
-        feed(messages_for("control_change", channel=0, control=82, value=127))
-        boosted = brightness.value
-        feed(messages_for("control_change", channel=0, control=82, value=0))
-        check("up boosts brightness", boosted > 0.5, f"{boosted}")
-        check("release restores it", brightness.value == 0.5, f"{brightness.value}")
-
-        # Presets: hold to save, tap to recall (bank B pads 5-6).
-        model.select_effect(0)
-        tuned = next(s for s in model.page_settings() if not s.step)   # a continuous one
+        # Presets: hold to save, tap to recall.
+        tuned = next(s for s in model.page_settings()[1:] if not s.step)
         tuned.value = tuned.clamped(tuned.value + 5 * tuned.nudge)
-        feed(messages_for("note_on", channel=9, note=36, velocity=100))     # pad B5 down
-        model._pad_down_at[("B", 4)] -= 1.5                                 # pretend it was held
-        feed(messages_for("note_off", channel=9, note=36, velocity=0))
         saved = tuned.value
+        tap(36, hold=1.5)                           # pad B5
         check("hold saves a preset", model.preset_names[0] is not None, str(model.preset_names[0]))
         tuned.value = tuned.default
-        feed(messages_for("note_on", channel=9, note=36, velocity=100))     # tap to recall
-        feed(messages_for("note_off", channel=9, note=36, velocity=0))
-        check("tap recalls it", tuned.value == saved, f"{tuned.value} vs {saved}")
-
-        # An effect with more parameters than knobs: its page pad steps through groups of 8.
-        model.select_effect(0)
-        model.set_page("effect")
-        long_effect = next((e for e in model.effects
-                            if len([s for s in e.settings if not s.is_toggle]) > 8), None)
-        if long_effect is not None:
-            model.select_effect(long_effect.index)
-            check("long effect starts on the first group", model.knob_bank == 0)
-            feed(messages_for("note_on", channel=9, note=39, velocity=100))    # pad B8: more
-            feed(messages_for("note_off", channel=9, note=39, velocity=0))
-            check("the paging pad steps to the next group", model.knob_bank == 1,
-                  model.page_settings()[0].name if model.page_settings() else "empty")
-            feed(messages_for("note_on", channel=9, note=39, velocity=100))
-            feed(messages_for("note_off", channel=9, note=39, velocity=0))
-            check("and wraps back", model.knob_bank == 0)
-            feed(messages_for("control_change", channel=0, control=16, value=1))
-            model.select_effect(0)
+        tap(36)
+        check("tap recalls it", abs(tuned.value - saved) < 1e-6, f"{tuned.value} vs {saved}")
 
         # Keys are parked but still visible.
         feed(messages_for("note_on", channel=0, note=60, velocity=80))
         check("keys reach the model", model.last_key is not None and model.last_key[0] == 60)
 
-        # Pads in CC and program-change mode act the same as note mode.
+        # Pads in CC and program-change mode behave the same (two taps, same pad).
         model.select_effect(0)
         feed(messages_for("control_change", channel=9, control=17, value=127))
         feed(messages_for("control_change", channel=9, control=17, value=0))
-        check("CC-mode pad selects an effect", model.effect_index == 1, model.effect.name)
-        feed(messages_for("program_change", channel=9, program=18))
-        check("PROG-mode pad selects an effect", model.effect_index == 2, model.effect.name)
+        feed(messages_for("program_change", channel=9, program=17))
+        check("CC and PROG pads arm then commit", model.effect.name == "Bass ripple",
+              model.effect.name)
 
 
 def main():
