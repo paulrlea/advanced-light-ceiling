@@ -263,6 +263,17 @@ build for the Teensy and for the simulator's DLL.
   is shorter than a frame, so each beat is guaranteed one lit frame followed by a dark one.
 - **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer. The simulator's
   DLL uses it, and the Teensy LED firmware should too, so both run identical code.
+- **Colour** (`lc/Palette.h`, `Show`): effects take colours from `ctx.palette` instead of choosing
+  hues. 25 palettes: ten multi-colour (the MPK's black keys) and fifteen colour families (white
+  keys). `Show` keeps the global palette, fades changes over 0.6 s, and applies a colour mode on
+  every effect change: **defaults** (effects with a signature palette, like Lava or Fire, use it),
+  **hold**, **random** or **cycle** (next palette every `color_cycle_s`). A key press always
+  recolours what is running.
+- **Manual trigger** (`Show::setTrigger`): pad B8 on the panel. Effects with a `triggerLabel()` get
+  press, release and hold in `RenderContext`, each edge on exactly one LED frame. Every effect but
+  Spectrum bars and Wiring test has one.
+- **Helpers for effects:** `StripGrid` (strips as cells in space, sub-LED streaks) and `Rng`,
+  `BeatClock` (a `bpm` knob with kick sync), and `Noise` (value noise).
 - **Two clocks:** `Show::pushAudio()` takes each analysis frame (86/s) and runs the analyzer;
   `Show::render()` draws an LED frame from the latest audio, as often as the data outputs allow.
   One-shot events (onset, bass hit) are delivered on exactly one LED frame, so detection no longer
@@ -271,16 +282,35 @@ build for the Teensy and for the simulator's DLL.
 - **Adding an effect:** see [effects/EFFECTS_GUIDE.md](effects/EFFECTS_GUIDE.md). Copy the `Pulse`
   template and register it in `lc/Effects.cpp`.
 
-| Effect | What it does |
-|---|---|
-| Spectrum bars | Bands side by side across one axis; bars grow from the centre line of the other. Mirror mode puts bass in the middle with L/R on either side. `normalize` evens out the bands |
-| Bass ripple | `bassRise` above its threshold launches expanding rings; `mid` sets a dim wash |
-| Pulse | Template effect: brightness follows loudness, flashes on onsets, color follows bass vs. treble, optional edge fade |
-| Wiring test | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
-| Sparkle | Random twinkles on LEDs: treble sets a steady spawn rate, onsets add bursts, each fades out over `fade_s` |
+Effects in registry order, which is also the control panel's bank A pages (six pads each). The
+order was set on 2026-09-16, before any firmware used the numbers; append new effects from here on.
+
+| # | Effect | Pad B8 | What it does |
+|---|---|---|---|
+| | **Page 1: warm-up, cool-down, house lights** | | |
+| 0 | Solid | Bump | Steady palette wash; optional spread across the room, drift, breathing and loudness lift. Plays in silence |
+| 1 | Aurora | Surge | Slow folding ribbons of colour from value noise. Signature palette Aurora. Plays in silence |
+| 2 | Lava | Heat | Metaball blobs drift, merge and split over a dim glow; bass swells them. Signature palette Lava. Plays in silence |
+| 3 | Rainbow flow | Jump | Palette gradient across the room, scrolling smoothly or stepping once per beat (`bpm`). Signature palette Rainbow. Plays in silence |
+| 4 | Rain | Downpour | Drops streak along the strips; treble and hits add more, a drizzle continues in silence |
+| 5 | Fire | Flare | Heat simulation per strip rising from one end or both; bass feeds it. Signature palette Fire. Plays in silence |
+| | **Page 2: groove** | | |
+| 6 | Pulse | Flash | Template effect: brightness follows loudness, flashes on onsets, colour moves along the palette with bass vs. treble, optional edge fade |
+| 7 | Sparkle | Burst | Random twinkles: treble sets a steady spawn rate, onsets add bursts; holding the pad keeps a shower going |
+| 8 | Spectrum bars | – | Bands side by side across one axis; bars grow from the centre line of the other. Mirror mode puts bass in the middle with L/R on either side. `normalize` evens out the bands |
+| 9 | Waterfall | Marker | Scrolling spectrogram: each strip a band range, history flowing along it; the pad drops a marker line in |
+| 10 | Stereo collide | Clash | Left and right push in from opposite ends by loudness and flare where they meet; kicks send waves |
+| 11 | Beat tiles | Tile | Disco-floor tiles: each kick lights a few random tiles that fade; taps light tiles by hand |
+| | **Page 3: peak time** | | |
+| 12 | Bass ripple | Ring | `bassRise` above its threshold launches expanding rings; `mid` sets a dim wash |
+| 13 | Chase | Reverse | Bars chase across (or along) the strips at the `bpm`: sweep, bounce, centre-out or fill; kicks punch. Plays in silence |
+| 14 | Tunnel | Pulse | Rectangles or circles rush into the centre at the `bpm`; kicks shove them out. Plays in silence |
+| 15 | Build & drop | Drop | Hold to build (light closes in, glitter speeds up), release to drop (burst, then blocks and shockwaves on kicks). `auto_drop` also follows the bass dropping out and returning |
+| 16 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
 
 **Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on
-(verified 2026-09-15). Nothing on the Teensy uses it yet (LED output firmware is a next step).
+(verified 2026-09-16 with all 17 effects: 99 kB code, 41 kB RAM1 variables). Nothing on the Teensy
+uses it yet (LED output firmware is a next step).
 Run from the repo root:
 
 ```powershell
@@ -291,12 +321,17 @@ It should end with the Teensy memory usage and no warnings. If flashed, the sket
 effect's time per frame on the board (replaces the Visualizer until reflashed; not yet run on hardware).
 
 **Headless effect test:** `python sim/effect_check.py <effect name>` (`--list`, `--layout`,
-`--set name=value`). It builds the DLL and renders the effect without a window:
+`--set name=value`, `--palette name|index`, `--color-mode 0-3`). It builds the DLL and renders the
+effect without a window:
 - **Scenarios:** 3 s of silence, 8 s of synthetic music, the fade after the music stops, and the music
   at 55/86/250 LED frames/s with audio at 86/s. Onsets and bass hits must match across LED rates.
+- **Trigger:** for effects with one, the music again with pad B8 pressed at 2 s and released at 3 s,
+  compared LED by LED with an untouched run.
 - **Reported:** brightness, LEDs above 10%, power, onsets and bass hits per second, and render time.
+  Peak power is checked against 80% of full white.
 - **Checks:** PASS/WARN for each. For example, Spectrum bars warns in silence because of its
-  intentional 2% floor glow.
+  intentional 2% floor glow. Effects that declare `playsInSilence()` are checked for glowing in
+  silence instead of going dark.
 
 ## Simulator (`sim/`)
 
@@ -324,6 +359,11 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   `--source pc`, which runs the same DSP.
   - **Strobe:** `set strobe 0|1` and `set strobe_bpm` drive the real overlay (below); the simulator
     also has its own Strobe controls in the Effect panel.
+  - **Colour and trigger:** `set palette`, `set color_mode`, `set color_cycle_s` and
+    `trigger 1 [velocity]` / `trigger 0`. The Effect panel has the same: a palette picker, the mode,
+    the cycle time, what is showing, and a hold-to-fire trigger button. `effect` replies with
+    `# report palette N`, because random colour mode picks a palette by itself.
+    `--palette` and `--color-mode` set them at start.
   - **`list`** describes effects, parameters, units, descriptions, the audio source and whether
     sound settings are live, so the panel can build its pages from a running ceiling. Sound
     settings sent while another source is running are stored and applied if PC audio is selected.

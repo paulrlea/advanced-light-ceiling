@@ -120,7 +120,7 @@ selected.
 | **B** | 1–4 | The current page's on/off settings. Tap to flip; the pad lights when on |
 | **B** | 5–6 | Preset slots for the current effect: tap to recall, hold ~1 s to save |
 | **B** | 7 | Cycle the knob page; the pad names where the next tap lands. Hold ~1 s to store the live state on the ceiling |
-| **B** | 8 | A third preset slot, or paging when a page has more knobs or toggles than fit |
+| **B** | 8 | Paging when a page has more knobs or toggles than fit; otherwise the effect's **trigger** (press and hold, with velocity) if it has one; otherwise a third preset slot |
 
 ### Preview, not a live mirror
 The right pane shows a **still frame of the effect**, rendered offline from the real effect library
@@ -128,13 +128,20 @@ by `panel/gen_catalog.py` and stored in `effect_catalog.json`. It shows whatever
 switches to the *armed* effect between the two taps — so you see what you are about to launch
 before it goes live. Being a still, it costs nothing to draw and never animates.
 
-### Keys: parked (decided 2026-09-15)
-The 25 keys stay unmapped for now. The screen still shows them lighting up as played, so they're
-ready when effects need them. Ideas for later:
-1. **Colour picker:** 12 semitones = 12 hues, octave = saturation or brightness. Needs a common
-   "hue" concept, since today only some effects have a `hue` parameter (would mean a
-   `Show`-level hue shift, or a naming convention).
-2. **Triggers:** a key fires a flash or burst, with velocity as strength (needs an effect API hook).
+### Keys: palettes (built 2026-09-16)
+The 25 keys (C to C at octave 0, notes 48-72) choose the global palette, `set palette N`:
+- **Black keys:** the ten multi-colour palettes, low to high: Rainbow, Sunset, Ocean, Aurora, Fire,
+  Lava, Neon, Ice, Candy, Club.
+- **White keys:** fifteen colour families, low to high: Red, Orange, Amber, Yellow, Lime, Green,
+  Mint, Cyan, Sky, Blue, Indigo, Violet, Magenta, Pink, Warm white.
+- **The key strip** draws each key's palette and outlines the chosen one.
+- **Octave buttons must stay at 0.** Keys outside notes 48-72 only print a hint. The exact range
+  at octave 0 is still to be confirmed on the controller (`midi_listen.py`); `KEYS_BASE_NOTE` in
+  `model.py` is the one number to change.
+- **What a key does to a signature effect** (Lava, Fire, Aurora, Rainbow flow): it recolours it
+  anyway. The colour mode (global page) decides the next effect change: defaults, hold, random
+  or cycle. See the README's Colour notes.
+- **The palette and mode knobs** on the global page are the keyboard-less fallback.
 
 ## Screen layout
 
@@ -176,7 +183,12 @@ firmware will have to do. `—` means nothing to do for that target.
 | `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **To build.** `Show::render` already takes it |
 | `set strobe_bpm <40-1000>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **To build:** call `Show::setStrobeBpm` |
 | `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | **Done** | **To build:** call `Show::setStrobe` |
-| `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
+| `effect <index>` | Select an effect by its index in the registry. The reply adds `# report palette N` | **Done** | **To build.** `Show::selectEffect`, then report `Show::palette()` |
+| `set palette <0-24>` | Global palette. Sent by the keys | **Done** | **To build:** `Show::setPalette` |
+| `set color_mode <0-3>` | On effect change: 0 defaults, 1 hold, 2 random, 3 cycle | **Done** | **To build:** `Show::setColorMode` |
+| `set color_cycle_s <5-600>` | Cycle mode: seconds per palette | **Done** | **To build:** `Show::setColorCycleS` |
+| `trigger <1\|0> [velocity]` | The selected effect's trigger, pad B8 press (velocity 0-1) and release | **Done** | **To build:** `Show::setTrigger` |
+| `# report <setting> <value>` | Device → panel: a value the device changed by itself (random palette). The panel applies it without replying | **Done** | **To build** with `effect` |
 | `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
 | `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **To build.** README prerequisite; retires the generated catalog |
 | `hello` | One line: device, protocol, catalog fingerprint, session id, uptime since ready, whether it is still waiting for a panel | **Done** | **To build.** `lc::catalogHash()` already computes the fingerprint; the session id must change on every boot |
@@ -184,8 +196,14 @@ firmware will have to do. `—` means nothing to do for that target.
 | `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
 
 **Effect indices must match `lc::kEffects` order** in `effects/src/lc/Effects.cpp`, which is also
-the order in `Control/effect_catalog.json`. The registry comment already says to append new effects
-at the end; that rule now also keeps pad positions stable.
+the order in `Control/effect_catalog.json`. The order was set on 2026-09-16 as three pad pages
+(house lights, groove, peak time, then Wiring test); append new effects at the end from here on,
+which also keeps pad positions stable.
+
+**When the panel resends its state** after a ceiling restart, the colour settings go before
+`effect`, so the colour mode applies to the re-selected effect the same way it did the first time.
+The catalog also carries `palettes` (names and sRGB swatches), each effect's `trigger` label and
+`signature_palette`, and `labels` for stepped settings like `color_mode`.
 
 ### The strobe: built 2026-09-15 in `Show`
 

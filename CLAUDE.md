@@ -42,7 +42,8 @@ results, gotchas and open items. This file only covers how to operate in this en
   - **Rendering:** `python sim/simulator.py --effect <name> --duration 12 --screenshot <scratchpad>/x.png`
     prints params, design numbers and compiler errors on exit; view the PNG to check it. Without
     `--duration` the window stays open on the user's screen. Use `--source silence` and
-    `--set name=value` rather than editing code to test states.
+    `--set name=value` rather than editing code to test states. `--palette <name>` and
+    `--color-mode N` set the colour (both tools); `effect_check.py` also presses the pad B8 trigger.
 - **Two clocks:** audio frames (86/s) and LED frames (the layout's data limit, ~258/s by default)
   run independently in `lc::Show` and the simulator. Sources return `new_frames(t)`; the stats line
   shows `LEDs / audio / screen` rates. `sim/native/surface.cpp` draws the image and is sim-only.

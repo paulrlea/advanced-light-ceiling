@@ -48,9 +48,13 @@ Run all commands from the repo root. On this PC, use the full Python path from `
 
 | Your effect... | Copy | Why |
 |---|---|---|
-| lights the whole surface from summary cues (loudness, hits, bass vs treble) | `Pulse` | simplest; shows `begin()` precompute, decays scaled by `dtS`, perceptual brightness |
-| spawns things that live and die (rings, sparks, particles, comets) | `BassRipple`, `Sparkle` | fixed-size pool, spawn on a trigger (`BassRipple`) or at a steady rate (`Sparkle`), per-object age and envelope, deterministic random numbers |
-| maps frequency bands across space | `SpectrumBars` | band lookup from position, stereo mirroring, hue per band |
+| lights the whole surface from summary cues (loudness, hits, bass vs treble) | `Pulse` | simplest; shows `begin()` precompute, decays scaled by `dtS`, perceptual brightness, a palette and a trigger |
+| plays without music (ambient looks, house lights) | `Solid`, `Aurora`, `Lava` | `playsInSilence()`; `Aurora` uses `lc/Noise.h` on coarse knots to stay cheap; `Lava` a signature palette |
+| spawns things that live and die (rings, sparks, particles, comets) | `BassRipple`, `Sparkle`, `Rain` | fixed-size pool, spawn on a cue (`BassRipple`) or at a steady rate (`Sparkle`, `Rain`), per-object age and envelope, deterministic random numbers |
+| moves along the strips (drops, flames, scrolling history) | `Rain`, `Fire`, `Waterfall` | `StripGrid` cells in space rather than wiring order, sub-LED motion with `addStreak`, a fixed-step simulation (`Fire`) |
+| steps in time with the music | `Chase`, `Tunnel`, `RainbowFlow` | a `bpm` knob and `kick_sync` pad driving `BeatClock` |
+| maps frequency bands across space | `SpectrumBars`, `Waterfall` | band lookup from position, stereo mirroring, palette position per band |
+| has distinct moments (build-up, drop) | `BuildDrop` | a small state machine driven by the trigger's press and release, and by slow audio averages |
 | depends on wiring order, strips or outputs | `WiringTest` | uses `indexInStrip`, `strip`, `output` |
 
 **Spawning at a steady rate** (e.g. "N sparks per second while treble is high") must not depend on
@@ -68,6 +72,9 @@ class Sparkle : public Effect {
   Sparkle();                                        // declares parameters
   const char* name() const override;                // menu name
   const char* description() const override;         // one plain-language sentence
+  const char* triggerLabel() const override;        // optional: pad B8 label, e.g. "Burst"
+  int8_t signaturePalette() const override;         // optional: e.g. kPaletteFire for an effect built around it
+  bool playsInSilence() const override;             // optional: true if it should glow with no music
   void begin(const Layout& layout) override;        // optional: reset state, precompute per-LED data
   void render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
               const RenderContext& ctx, Rgb* out) override;   // called every LED frame
@@ -85,7 +92,9 @@ class Sparkle : public Effect {
 - **`render()`** must set a color for **every** LED: `out[0 .. layout.size())`. Nothing is
   cleared for you.
 - **Effects are single instances** that persist while other effects are selected. Reset state in
-  `begin()` if you want a fresh start each time.
+  `begin()` if you want a fresh start each time, including random generators and accumulated
+  time: `effect_check.py`'s trigger test compares two runs and expects them to match until the pad
+  is pressed.
 
 ## Where the LEDs are: `Layout`
 
@@ -152,6 +161,18 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 
 ## Reusable helpers
 
+- **`StripGrid`** (`lc/StripGrid.h`): the layout as strips of cells in space. `grid.led(strip, cell)`
+  is the LED index of the `cell`-th LED from the strip's start edge, whichever way it is wired, so
+  effects that move along strips don't have to undo serpentine wiring. `addStreak(strip, head, tail,
+  direction, color, out)` adds a head with a fading tail at a fractional cell, so motion is smooth
+  between LEDs at 250 frames/s. Build it in `begin()`.
+- **`Rng`** (`lc/StripGrid.h`): xorshift32 with `next01()`, `range(lo, hi)` and `below(n)`.
+  Identical on the Teensy and the PC. Re-seed it in `begin()`.
+- **`BeatClock`** (`lc/BeatClock.h`): see [Tempo](#tempo-a-bpm-knob-and-beatclock).
+- **Noise** (`lc/Noise.h`): `noise3(x, y, z)` smooth value noise, 0-1, about one feature per unit.
+  Each call is 8 hashes, so on the Teensy use one or two per LED at most; evaluate slow-varying
+  fields every few LEDs and interpolate (`Aurora` does this).
+
 - **`BandNormalizer`** (`lc/BandNormalizer.h`): evens out the spectrum for effects that map bands to
   places. Bands that are quiet on average are lifted toward the loudest band's average (up to 8x)
   over a settable window; the loudest band is untouched, so the effect doesn't dim.
@@ -176,6 +197,22 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 - **Differences of the bands** (`audio.left[b]` minus what you saw last time) are zero on the
   repeated LED frames. Use `features.flux`, or only update such state when `ctx.audioFresh`.
 
+## Tempo: a `bpm` knob and `BeatClock`
+Effects that move in time with the music take their tempo from a knob, not from detection:
+```cpp
+makeParam("bpm", "Tempo the chase moves to", 60, 180, 124, 1),
+makeParam("kick_sync", "1 = pull the beat toward detected kicks so it stays in time", 0, 1, 1, 1),
+...
+clock_.update(p(kBpm), on(kKickSync), features, ctx.dtS);   // every frame; clock_.reset() in begin()
+if (clock_.newBeat()) ...;                                  // once per beat
+float phase = clock_.phase();                               // 0-1 through the beat
+```
+- **Names:** use `bpm` and `kick_sync` exactly, so every tempo effect reads the same on the panel.
+- **Kick sync:** each detected kick within 0.3 beats of the beat pulls the phase 35% of the way to
+  it, so a BPM set roughly right stays in step and a missed or extra kick barely shows. Kicks are
+  detected after the FFT window and smoothing, so a synced beat may sit slightly behind the sound;
+  this hasn't been measured.
+
 ## Parameters
 ```cpp
 makeParam("speed_cm_s", "How fast sparks drift", 5, 300, 60)        // continuous
@@ -199,6 +236,8 @@ physical control the operator gets:
 - **Seven continuous parameters fit one knob group** (K1 is a reserved strobe rate on every page).
   An eighth is still reachable, on a second group behind a pad, but the effect is nicer to play
   with when it fits. Four on/off settings fit the pads.
+- **An effect with a trigger must fit one group** (7 knobs, 4 on/off): pad B8 is the trigger, and
+  it is also the pad that pages. `gen_catalog.py` warns when an effect breaks this.
 - **Keep names short:** they are drawn at 12.5 px next to the value, and shrink to fit past about
   17 characters.
 - **After changing an effect's look, regenerate the panel's catalog and preview still:**
@@ -208,9 +247,53 @@ physical control the operator gets:
   snapped to the step.
 - **Declaration order:** the `enum` order must match the `params_{...}` order in the constructor.
 
+## Colour: palettes
+Take colours from the palette rather than choosing hues, so the panel's keys recolour your effect:
+```cpp
+const Palette& pal = paletteOf(ctx);
+out[i] = pal.sample(u) * brightness;   // u 0-1 from one end of the palette to the other
+out[i] = pal.cycle(u + offset);        // any u; never a seam, for colours that scroll forever
+```
+- **25 palettes** (`lc/Palette.h`): ten multi-colour ones (Rainbow, Sunset, Ocean, Aurora, Fire,
+  Lava, Neon, Ice, Candy, Club) on the MPK's black keys, and fifteen single colour families running
+  deep → full → pale on the white keys. Each is 16 linear-light steps, blended when sampled.
+- **`ctx.palette` is what `lc::Show` chose,** mid-fade when it changes (0.6 s).
+- **Signature palette:** override `signaturePalette()` (e.g. `return kPaletteLava;`) if the effect
+  is designed around one. In the default colour mode, selecting the effect switches to it; a key
+  press still recolours it, and other modes ignore it:
+
+  | `color_mode` | On effect change |
+  |---|---|
+  | 0 defaults | effects with a signature palette use it; the rest use the global palette |
+  | 1 hold | the global palette stays on every effect |
+  | 2 random | a different multi-colour palette |
+  | 3 cycle | the global palette steps to the next multi-colour one every `color_cycle_s` |
+- **Family palettes are dark at 0 and pale at 1.** For a "main colour", sample around 0.5; for a
+  background glow, near 0.
+- **Changing your effect's look? Try a family and a multi-colour palette:**
+  `python sim/effect_check.py <name> --palette Red` (or `--palette 2`), or the simulator's Colour row.
+
+## Manual trigger (pad B8)
+Override `triggerLabel()` with a short word the DJ will recognise ("Drop", "Burst", "Flare"); the
+panel puts it on pad B8 and sends press and release. Read it in `render()`:
+
+| `ctx.` | Meaning |
+|---|---|
+| `triggerPressed` | the pad went down; true for exactly one LED frame |
+| `triggerReleased` | the pad came up; true for exactly one LED frame |
+| `triggerHeld` | the pad is down right now |
+| `triggerVelocity` | 0-1, how hard it was hit |
+
+- **Design for both a tap and a hold.** A tap should do something visible at once (a flash, a
+  burst); a hold can sustain it (a downpour, a roar) or build toward the release (`Build & drop`).
+- **Don't turn it into a strobe.** Full-ceiling flashes are the strobe's job (pad A5); a trigger
+  that flashes the whole ceiling should decay over at least ~0.3 s.
+- **Checking it:** `effect_check.py` presses the pad at 2 s and releases it at 3 s, and reports how
+  many LEDs changed compared with an untouched run.
+
 ## Color and brightness
-- **`Rgb` is linear light:** 1.0 = the LED channel fully on. `hsv(hue, sat, val)` makes colors;
-  hue wraps around 0–1.
+- **`Rgb` is linear light:** 1.0 = the LED channel fully on. Prefer the palette for colours;
+  `hsv(hue, sat, val)` and `mixRgb(a, b, t)` are there for the rest. Hue wraps around 0–1.
 - **Eyes aren't linear:** 0.5 looks about 70% as bright as 1.0, and small values look brighter
   than you expect. Square an intensity (`v * v`) for a fade that looks even.
 - **The dim end is steppy:** LEDs have 256 steps per channel, so very dim fades flicker between
@@ -222,8 +305,10 @@ physical control the operator gets:
 - **Master brightness:** it scales everything after your effect, so design at full brightness.
 
 ## Performance (the Teensy is the limit)
-- **Budget:** a frame is 11.6 ms on the Teensy, and the Visualizer's audio processing already uses
-  ~0.65 ms. LED output will need some too. Aim for **under ~2 ms per effect for 600 LEDs**.
+- **Budget:** LED frames run at up to ~258/s with 5 outputs, so a frame is about 3.9 ms, shared
+  with the audio processing (~0.65 ms per 11.6 ms audio frame) and LED output. Aim for **under
+  ~1 ms per effect for 600 LEDs** (an estimate: nothing has been timed on the board yet, and the LED
+  firmware that decides what an overrun does doesn't exist yet).
 - **The simulator's timing isn't the Teensy's:** effects take 13–34 µs on this PC (shown by
   `effect_check.py`); the Teensy (600 MHz Cortex-M7) is several times slower. Flashing
   `effects/examples/CompileCheck` prints each effect's time per frame on the real board, but it
@@ -239,7 +324,7 @@ physical control the operator gets:
   headers, no `Serial`, no `millis()`; use `ctx.timeS`.
 - **Name clashes:** don't use the names `min`, `max`, `PI`, `abs` or `constrain` (Arduino
   defines them as macros). Use `maxf`, `clampf`, `clamp01` and `kPi` from `lc/Types.h`.
-- **Randomness:** use a deterministic generator stored in the effect (see `BassRipple::random01`),
+- **Randomness:** use a deterministic generator stored in the effect (`Rng` from `lc/StripGrid.h`),
   not `rand()`, so the Teensy and the simulator match.
 - **Check it:** after adding an effect, run the Teensy compile check (Quick start step 7). It
   catches anything that only builds on the PC.
@@ -247,7 +332,10 @@ physical control the operator gets:
 ## Testing checklist
 - [ ] **`python sim/effect_check.py <name>`** on both example layouts:
   - **Silence and after music:** "dark in silence" and "dark within 3 s after music" pass, or the
-    warning is intentional (e.g. a floor glow).
+    warning is intentional (e.g. a floor glow). Effects that declare `playsInSilence()` are checked
+    for glowing instead.
+  - **Trigger:** "trigger changes the ceiling" passes, if the effect has one.
+  - **Palettes:** it looks right with a colour family (`--palette Red`) as well as a multi-colour one.
   - **Frame rate:** brightness, onsets and bass hits are similar at 55/86/250 LED frames/s.
   - **Render time:** stays in the tens of µs on this PC.
 - [ ] **Silence, visually:** `--source silence` goes dark or settles calmly, without flicker.
