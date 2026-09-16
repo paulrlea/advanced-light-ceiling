@@ -1,9 +1,12 @@
-"""Check that the panel mirrors a running ceiling, and survives it restarting underneath.
+"""Check how the panel and the ceiling agree on state when either one restarts.
 
     python Control/panel/state_check.py
 
-The ceiling owns live state (PANEL_PLAN -> Who owns what). The panel must adopt what is running
-when it connects, and must never push its own values over a ceiling that restarted without it.
+The rule (PANEL_PLAN -> Keeping the two in step): whichever has been running longer holds the
+state worth keeping. A freshly started panel adopts the running ceiling, so nothing jolts; a
+ceiling that restarted mid-show is given back what the panel has been showing. A ceiling that
+has just booted stays dark until a panel speaks, or until its wait times out.
+
 This drives the real Model and SimLink against two simulator runs; windows open and close
 themselves. Takes about a minute, mostly the two DLL builds.
 """
@@ -18,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 PORT = 5093
-SIM_SECONDS = 40
+SIM_SECONDS = 45
 failures = []
 
 from link import SimLink  # noqa: E402
@@ -47,23 +50,32 @@ def start_sim(*args):
 
 
 def ask(*commands):
-    """Run commands on the simulator directly, as a second controller would."""
-    values = {}
+    """Run commands on the simulator directly, as a second controller would.
+
+    Returns {"values": {...}, "info": "<the last hello line>"}.
+    """
+    values, info = {}, ""
     with socket.create_connection(("127.0.0.1", PORT), timeout=3) as conn:
         stream = conn.makefile("rw", newline="\n")
         for command in commands:
             stream.write(command + "\n")
             stream.flush()
             line = stream.readline().strip()
-            while line.startswith("#") and not line.startswith("# end"):
+            if line.startswith("# device"):
+                info = line
+            if command not in ("state", "list"):   # only those two run to "# end"
+                continue
+            while not line.startswith("# end"):
                 if line.startswith("# value"):
                     words = line.split()
                     values[words[2]] = float(words[3])
+                elif line.startswith("# selected"):
+                    values["selected"] = " ".join(line.split()[3:])
                 line = stream.readline().strip()
-    return values
+    return {"values": values, "info": info}
 
 
-def wait_for(predicate, timeout=20):
+def wait_for(predicate, timeout=25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -78,40 +90,48 @@ def stop(proc):
 
 
 def main():
-    print("ceiling A: Bass ripple, threshold 0.5, brightness 0.4 — all set before the panel connects")
+    print("a ceiling boots with no panel: Bass ripple, threshold 0.5")
     sim = start_sim("--effect", "Bass ripple", "--set", "threshold=0.5")
+    first = ask("hello")                      # the very first contact it has had
+    waiting_field = next((part.strip() for part in first["info"].split("|") if "waiting" in part), first["info"])
+    check("boots dark, waiting for a panel", "waiting 1" in first["info"], waiting_field)
     ask("set brightness 0.4")
 
+    print("\na panel starts fresh against it: the ceiling has been up longer, so the panel adopts it")
     link = SimLink("127.0.0.1", PORT)
     model = Model(link=link)
     link.on_reconnect = lambda snapshot=None: model.sync_from_device(snapshot)
 
-    check("mirrors the running effect", wait_for(lambda: model.effect.name == "Bass ripple"),
+    check("adopts the running effect", wait_for(lambda: model.effect.name == "Bass ripple"),
           model.effect.name)
-    check("mirrors a parameter the panel never set",
+    check("adopts a parameter the panel never set",
           wait_for(lambda: abs(model.setting("threshold").value - 0.5) < 1e-3),
           f"threshold {model.setting('threshold').value:g}")
-    check("mirrors brightness", abs(model.setting("brightness", "global").value - 0.4) < 1e-3,
+    check("adopts brightness", abs(model.setting("brightness", "global").value - 0.4) < 1e-3,
           f"{model.setting('brightness', 'global').value:g}")
     first_session = model.device_session
     check("recorded the session id", bool(first_session), str(first_session))
 
-    print("\nthe ceiling restarts as Pulse holding base=0.9; the panel's own default is 0.5")
+    # The show runs: someone turns a knob on the panel.
+    model.setting("threshold").value = 0.8
+    link.set("fx.threshold", 0.8)
+    time.sleep(0.6)
+
+    print("\nthe ceiling restarts mid-show as Pulse: the panel has been up longer, so it resends its own")
     stop(sim)
     time.sleep(1.0)
     sim = start_sim("--effect", "Pulse", "--set", "base=0.9")
 
-    check("adopts the restarted ceiling's effect", wait_for(lambda: model.effect.name == "Pulse"),
+    check("the panel keeps showing what it was showing",
+          wait_for(lambda: model.device_session not in (None, first_session)) and model.effect.name == "Bass ripple",
           model.effect.name)
-    check("adopts its value instead of pushing the panel's",
-          wait_for(lambda: abs(model.setting("base").value - 0.9) < 1e-3),
-          f"base {model.setting('base').value:g}")
-    check("sees a new session id", model.device_session != first_session,
-          f"{first_session} -> {model.device_session}")
-    check("says the ceiling restarted", "restart" in model.message.lower(), model.message)
-    values = ask("state")
-    check("the ceiling still holds its own value", abs(values.get("fx.base", -1) - 0.9) < 1e-3,
-          f"ceiling fx.base {values.get('fx.base')}")
+    check("says it resent the state", "resent" in model.message.lower(), model.message)
+    restored = wait_for(lambda: ask("state")["values"].get("selected") == "Bass ripple", 20)
+    check("the restarted ceiling is back on the panel's effect", restored,
+          ask("state")["values"].get("selected", "?"))
+    check("and back on the panel's value (not its own 0.9)",
+          wait_for(lambda: abs(ask("state")["values"].get("fx.threshold", -1) - 0.8) < 1e-3, 15),
+          f"ceiling fx.threshold {ask('state')['values'].get('fx.threshold')}")
 
     print("\na panel whose catalog no longer matches the ceiling")
     model.catalog_hash = "deadbeef"

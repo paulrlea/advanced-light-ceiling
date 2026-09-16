@@ -27,6 +27,13 @@ US_PER_LED = 30.0
 LATCH_MS = 0.28
 
 
+def default_path():
+    """The layout the simulator opens with: your own `default.json` if you have saved one
+    (the simulator's "Make default" button), otherwise the example panel."""
+    saved = LAYOUT_DIR / "default.json"
+    return saved if saved.exists() else LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)

@@ -39,7 +39,7 @@ RECORDINGS = ROOT / "recordings"
 SOUND_UNITS = {"range": "dB", "attack": "ms", "release": "ms", "normtime": "s"}
 SOURCE_KEYS = ("synthetic", "silence", "teensy", "pc")
 SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopback)", "Open recording...")
-DEFAULT_LAYOUT = layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
+
 ANALYZER_FPS = 86.2
 CONTROL_PROTOCOL = 1  # bumped when the control commands change shape (see control_server)
 HISTORY_S = 10.0
@@ -125,6 +125,15 @@ class Simulator(QtWidgets.QMainWindow):
         self.dsp_overrides = {}  # sound settings sent by the panel while no PC audio source ran
         self.control = None
         self.session = random.getrandbits(32)  # changes every restart; the panel watches it
+        # A ceiling that has just booted shows nothing until a control panel tells it what to run,
+        # or until the wait times out and it falls back to its own state (PANEL_PLAN).
+        self.control_wait = getattr(args, "control_wait", 0.0) if getattr(args, "control_port", 0) else 0.0
+        self.waiting_for_panel = self.control_wait > 0
+        # Set when the control port opens. Both the boot wait and the uptime reported to the panel
+        # count from here, not from process start: this program spends its first seconds building
+        # the effect DLL, where a Teensy is ready as soon as it boots. The panel compares that
+        # uptime with its own to decide who restarted, so it has to mean the same thing on both.
+        self.ready_at = None
 
         self._build_ui()
         self._load_layout_into_form()
@@ -145,6 +154,7 @@ class Simulator(QtWidgets.QMainWindow):
 
         if getattr(args, "control_port", 0):
             self.control = control_server.ControlServer(args.control_host, args.control_port)
+            self.ready_at = time.perf_counter()
             self.statusBar().showMessage(
                 f"control socket on {args.control_host}:{args.control_port}", 6000)
 
@@ -153,6 +163,15 @@ class Simulator(QtWidgets.QMainWindow):
         """One command from the control socket, applied on the Qt thread. See control_server."""
         word, _, rest = line.partition(" ")
         word, rest = word.lower(), rest.strip()
+        try:
+            return self._dispatch(word, rest)
+        finally:
+            # Any contact from a panel ends the boot wait, whether it read the state or set it.
+            # Ending it after the reply means the first `hello` still reports `waiting 1`.
+            if self.waiting_for_panel:
+                self._end_boot_wait("a panel took over")
+
+    def _dispatch(self, word, rest):
         if word == "ping":
             return "ok"
         if word == "list":
@@ -174,6 +193,10 @@ class Simulator(QtWidgets.QMainWindow):
                 return f"err '{value}' is not a number"
             return self._command_set(name.strip(), value)
         return f"err unknown command '{word}'"
+
+    def _end_boot_wait(self, why):
+        self.waiting_for_panel = False
+        self.statusBar().showMessage(f"boot wait over: {why}", 5000)
 
     def _command_effect(self, which):
         names = [name for name, _ in self.effects]
@@ -225,7 +248,8 @@ class Simulator(QtWidgets.QMainWindow):
         it must re-read the state rather than push its own).
         """
         return (f"# device simulator | proto {CONTROL_PROTOCOL} | catalog {self.engine.catalog_hash():08x} "
-                f"| session {self.session:08x} | uptime {time.perf_counter() - self.t0:.1f} "
+                f"| session {self.session:08x} | uptime {time.perf_counter() - (self.ready_at or self.t0):.1f} "
+                f"| waiting {1 if self.waiting_for_panel else 0} "
                 f"| effects {len(self.effects)} | leds {self.led_count} | source {self.source.name}")
 
     def _state(self):
@@ -335,8 +359,12 @@ class Simulator(QtWidgets.QMainWindow):
         save.clicked.connect(lambda: self._save_layout(self.layout_path))
         save_as = QtWidgets.QPushButton("Save as...")
         save_as.clicked.connect(self._save_layout_as)
+        make_default = QtWidgets.QPushButton("Make default")
+        make_default.setToolTip("Open this layout when no --layout is given (sim/layouts/default.json)")
+        make_default.clicked.connect(self._make_default_layout)
         buttons.addWidget(save)
         buttons.addWidget(save_as)
+        buttons.addWidget(make_default)
         form.addRow("File", self.layout_combo)
         form.addRow("", buttons)
         self.fields = {}
@@ -388,9 +416,19 @@ class Simulator(QtWidgets.QMainWindow):
         self.preset_combo.activated.connect(self._preset_chosen)
         save_preset = QtWidgets.QPushButton("Save preset...")
         save_preset.clicked.connect(self._save_preset)
+        to_panel = QtWidgets.QPushButton("To pad...")
+        to_panel.setToolTip("Save these values into one of the control panel's three pad slots "
+                            "for this effect (Control/presets/)")
+        to_panel.clicked.connect(self._save_panel_preset)
         form.addRow("Effect", self.effect_combo)
         form.addRow("", self.effect_description)
-        form.addRow("Preset", self._with_widget(self.preset_combo, save_preset))
+        preset_buttons = QtWidgets.QWidget()
+        preset_row = QtWidgets.QHBoxLayout(preset_buttons)
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        preset_row.addWidget(self.preset_combo, 1)
+        preset_row.addWidget(save_preset)
+        preset_row.addWidget(to_panel)
+        form.addRow("Preset", preset_buttons)
         form.addRow("Master brightness", self._with_label(self.brightness, self.brightness_label))
 
         # Manual strobe (lc::Show overlay; control panel pad A5 / knob K1)
@@ -532,6 +570,12 @@ class Simulator(QtWidgets.QMainWindow):
         self.layout_path = pathlib.Path(path).resolve()
         self._refresh_layout_list()
         self.statusBar().showMessage(f"Saved {self.layout_path.name}", 4000)
+
+    def _make_default_layout(self):
+        path = layouts.LAYOUT_DIR / "default.json"
+        layouts.save(path, self.layout)
+        self._refresh_layout_list()
+        self.statusBar().showMessage(f"{path.name} is now the simulator's default layout", 5000)
 
     def _save_layout_as(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save layout", str(layouts.LAYOUT_DIR), "Layout (*.json)")
@@ -697,11 +741,30 @@ class Simulator(QtWidgets.QMainWindow):
     # ---------------------------------------------------------------- presets
     def _refresh_presets(self):
         self.presets = presets.list_for(self.effect_name)
+        # The control panel's pad slots for this effect, so they can be loaded here too.
+        for slot, name in presets.panel_slots(self.effect_name):
+            values = presets.load_panel_slot(self.effect_name, slot)
+            if values:
+                self.presets.append(dict(name=f"pad {slot}: {name}", params=values))
         self.preset_combo.blockSignals(True)
         self.preset_combo.clear()
         self.preset_combo.addItem("(current settings)")
         self.preset_combo.addItems([p["name"] for p in self.presets])
         self.preset_combo.blockSignals(False)
+
+    def _save_panel_preset(self):
+        slots = presets.panel_slots(self.effect_name)
+        labels = [f"Slot {slot}: {name}" if name else f"Slot {slot}: empty" for slot, name in slots]
+        choice, ok = QtWidgets.QInputDialog.getItem(
+            self, "Save to a control panel pad",
+            f"Pad slot for '{self.effect_name}' (overwrites what is there):", labels, 0, False)
+        if not ok:
+            return
+        slot = slots[labels.index(choice)][0]
+        values = {info["name"]: info["value"] for info in self.engine.params()}
+        path = presets.save_to_panel(self.effect_name, slot, values)
+        self._refresh_presets()
+        self.statusBar().showMessage(f"pad slot {slot} saved to {path.relative_to(ROOT)}", 6000)
 
     def _preset_chosen(self, index):
         if index == 0:
@@ -817,6 +880,12 @@ class Simulator(QtWidgets.QMainWindow):
         self.last_tick = now
         left, right, ref = self.source.frame(t)
         rgb = self.engine.render(t, dt, left, right, ref, self.brightness.value() / 100)
+        if self.waiting_for_panel:
+            waited = now - (self.ready_at or now)
+            if waited > self.control_wait:
+                self._end_boot_wait(f"no panel within {self.control_wait:g}s; running its own state")
+            else:
+                rgb = np.zeros_like(rgb)   # dark until a panel speaks up
 
         lay = self.layout
         duty = rgb.sum(axis=1) / (3 * 255.0)
@@ -903,7 +972,8 @@ class Simulator(QtWidgets.QMainWindow):
         if self.control is not None:
             clients = self.control.clients
             lines.append(f"Control  port {self.control.port}, "
-                         f"{clients} panel{'' if clients == 1 else 's'} connected")
+                         f"{clients} panel{'' if clients == 1 else 's'} connected"
+                         + ("  [dark, waiting for a panel]" if self.waiting_for_panel else ""))
         self.stats.setText("\n".join(lines))
 
     def closeEvent(self, event):
@@ -916,7 +986,7 @@ class Simulator(QtWidgets.QMainWindow):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--layout", default=str(DEFAULT_LAYOUT), help="layout JSON file")
+    ap.add_argument("--layout", default=None, help="layout JSON file (default: sim/layouts/default.json if you have saved one, else the example panel)")
     ap.add_argument("--source", default="synthetic", help="synthetic | silence | teensy | pc | path to a .npz recording")
     ap.add_argument("--effect", default=None, help="effect name to start with")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
@@ -925,10 +995,14 @@ def main():
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
                     help="accept control-panel commands on this TCP port (see sim/control_server.py)")
+    ap.add_argument("--control-wait", type=float, default=5.0, metavar="SECONDS",
+                    help="with --control-port: stay dark after start until a panel sends anything, "
+                         "or this many seconds pass (0 disables). Models how the ceiling boots")
     ap.add_argument("--control-host", default="127.0.0.1",
                     help="address to bind the control port to; 0.0.0.0 to accept the panel from "
                          "another machine on a trusted network (default: localhost)")
     args = ap.parse_args()
+    args.layout = args.layout or layouts.default_path()
 
     app = pg.mkQApp("LightCeiling simulator")
     window = Simulator(args)

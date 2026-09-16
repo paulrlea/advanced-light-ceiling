@@ -26,6 +26,7 @@ KNOB_PAGE_PAD = 6                   # cycles the knobs through effect / sound / 
 NEXT_PAGE_PAD = 7                   # paging, or a third preset slot when nothing needs paging
 PRESET_SLOTS = 3                    # the two fixed slots plus pad B8 when it is free
 HOLD_S = 1.0                        # press longer than this to save instead of recall
+RESTART_MARGIN_S = 2.0              # uptime difference that counts as 'one of us just restarted'
 
 # Bank A: pad 5 is the hold-to-strobe, pad 8 pages, so effects take the other six.
 STROBE_PAD = 4
@@ -109,6 +110,7 @@ class Model:
                    [Setting(group="effect", **p) for p in e["params"]], e.get("preview", []))
             for e in catalog["effects"]
         ]
+        self.started_at = time.monotonic()                # compared with the ceiling's uptime
         self.catalog_hash = catalog.get("catalog_hash")   # see Model.sync_from_device
         self.device_session = None                        # changes when the ceiling restarts
         self.sound = [Setting(group="sound", **p) for p in catalog["sound_params"]]
@@ -423,6 +425,19 @@ class Model:
         restarted = self.device_session is not None and info.get("session") != self.device_session
         self.device_session = info.get("session")
 
+        stale = bool(self.catalog_hash and info.get("catalog") and info["catalog"] != self.catalog_hash)
+        # Whoever has been running longer holds the state worth keeping: a panel that just started
+        # adopts the running ceiling (no jolt on screen or on the lights), while a ceiling that
+        # restarted mid-show is given back what the panel has been showing all along.
+        device_uptime = float(info.get("uptime") or 0.0)
+        panel_uptime = time.monotonic() - self.started_at
+        if not stale and panel_uptime > device_uptime + RESTART_MARGIN_S:
+            self.resync()
+            self.message = (f"ceiling restarted - resent the panel's state "
+                            f"(it was up {device_uptime:.0f}s, panel {panel_uptime:.0f}s)")
+            self._emit("pads")
+            return
+
         selected = snapshot.get("selected")
         if selected is not None and 0 <= selected < len(self.effects) and selected != self.effect_index:
             self.effect_index = selected           # no command back: this is where it already is
@@ -441,8 +456,6 @@ class Model:
                 applied += 1
         self.strobing = bool(snapshot["values"].get("strobe", 0) >= 0.5)
 
-        stale = (self.catalog_hash and info.get("catalog")
-                 and info["catalog"] != self.catalog_hash)
         if stale:
             # Pads and knobs are built from the catalog; if it disagrees with the ceiling they
             # point at the wrong effects and parameters. Say so rather than misbehave quietly.

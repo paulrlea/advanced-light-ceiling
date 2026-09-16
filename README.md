@@ -302,6 +302,7 @@ python sim/simulator.py --source recordings/rec_x.npz     # replay a recording
 python sim/simulator.py --layout sim/layouts/20m_spread_10x2m_30cm.json --effect "Bass ripple"
 python sim/simulator.py --duration 12 --screenshot shot.png  # automated check: run, save window, exit
 python sim/simulator.py --control-port 5051                # accept control panel commands (localhost)
+python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wait for a panel at start
 ```
 
 - **Automated runs:** `--duration` runs, saves the screenshot and exits, printing the effect's parameters, the design numbers, and any compiler errors.
@@ -319,9 +320,11 @@ python sim/simulator.py --control-port 5051                # accept control pane
   - **`list`** describes effects, parameters, units, descriptions, the audio source and whether
     sound settings are live, so the panel can build its pages from a running ceiling. Sound
     settings sent while another source is running are stored and applied if PC audio is selected.
-  - **`hello` and `state`** let a panel mirror what is running instead of pushing stale values
-    over it: `hello` reports the device, protocol, **catalog fingerprint** (`lc::catalogHash()`)
-    and a **session id** that changes on every restart; `state` lists the live values. See
+  - **`hello` and `state`** carry who this is and what it is running: the **catalog fingerprint**
+    (`lc::catalogHash()`), a **session id** that changes on every restart, the **uptime since the
+    device was ready**, and whether it is still waiting for a panel. Whoever has been running
+    longer keeps its state: a fresh panel adopts the ceiling, a restarted ceiling gets the panel's
+    state back. See
     [PANEL_PLAN.md → Keeping the two in step](Control/PANEL_PLAN.md#keeping-the-two-in-step-built-2026-09-15).
   - **`save`** is refused: saved state belongs to the Teensy. See
     [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
@@ -330,7 +333,12 @@ python sim/simulator.py --control-port 5051                # accept control pane
   and reloads it without restarting. Effect selection and parameter values carry over.
   Compile errors appear in the panel while the previous build keeps running.
   Each build gets a unique DLL name because Windows locks loaded DLLs; old ones are deleted.
-- **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`.
+- **Boot behaviour with a control socket:** the simulator starts **dark for `--control-wait`
+  seconds** (default 5) until a panel says anything, then falls back to its own state — the same
+  shape the Teensy will use, so a ceiling never sits dark because the panel never came up.
+- **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`, and
+  **Make default** writes `sim/layouts/default.json`, which the simulator and `effect_check.py`
+  open when no `--layout` is given.
   Example layouts, both 20 m (600 LEDs at 30/m); your own saved layouts sit alongside them:
   - `20m_panel_8x2.5m_15cm.json`: dense panel, 8 cm diffuser
   - `20m_spread_10x2m_30cm.json`: spread-out strips, bare LEDs
@@ -361,6 +369,9 @@ python sim/simulator.py --control-port 5051                # accept control pane
   - **No audio playing:** Windows delivers nothing, so the source feeds silence and bars decay.
 - **Presets:** "Save preset..." stores the current effect's parameter values by name in
   `sim/presets/<effect>__<name>.json`; choosing a preset applies it and ignores unknown names.
+  **To pad...** writes one of the control panel's three slots for that effect
+  (`Control/presets/<effect>__slot<N>.json`), so a pad on the MPK recalls what you tuned here;
+  filled slots appear in the preset list as `pad N:`.
 - **Audio features panel:** live readout of `lc::AudioFeatures`, including onset and bass-hit indicators.
 - **Recordings:** with the Teensy source selected, "Start recording" saves BND1 frames to
   `recordings/rec_*.npz`, to replay the same music against different layouts and effects.

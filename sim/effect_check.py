@@ -32,9 +32,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("effect", nargs="?", help="effect name as shown in the simulator menu")
     ap.add_argument("--list", action="store_true", help="list effects and their parameters")
-    ap.add_argument("--layout", default=str(layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"))
+    ap.add_argument("--layout", default=None, help="layout JSON (default: the simulator's default layout)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="set a parameter (repeatable)")
     args = ap.parse_args()
+    args.layout = args.layout or layouts.default_path()
 
     native.remove_stale_builds()
     try:

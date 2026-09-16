@@ -179,7 +179,7 @@ firmware will have to do. `—` means nothing to do for that target.
 | `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
 | `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
 | `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **To build.** README prerequisite; retires the generated catalog |
-| `hello` | One line: device, protocol, catalog fingerprint, session id, uptime | **Done** | **To build.** `lc::catalogHash()` already computes the fingerprint; the session id must change on every boot |
+| `hello` | One line: device, protocol, catalog fingerprint, session id, uptime since ready, whether it is still waiting for a panel | **Done** | **To build.** `lc::catalogHash()` already computes the fingerprint; the session id must change on every boot |
 | `state` | Live values only, ending with `# end`: selected effect, every setting, whether the state is saved | **Done** | **To build.** The same values `list` reports |
 | `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
 
@@ -212,7 +212,10 @@ gets it for free by driving `Show` — it only has to route the two commands.
 - **The preview.** A still frame per effect, rendered offline by `panel/gen_catalog.py` from the
   real effect library and stored in the catalog. It is not streamed and the ceiling is not asked
   for it. Regenerate it after changing an effect's look.
-- **Presets.** Panel-side JSON, sent as a batch of `set` commands. Same format as `sim/presets/`.
+- **Presets.** Panel-side JSON in `Control/presets/<effect>__slot<N>.json`, sent as a batch of
+  `set` commands. The simulator writes the same files: tune an effect there, press **To pad...**,
+  pick a slot, and the pad recalls it. Filled slots also show up in the simulator's preset list as
+  `pad N:`, so they can be loaded back and adjusted.
 - **Knob pages, toggles, paging.** All panel-side.
 
 ### What this asks of effect authors
@@ -234,14 +237,30 @@ reserved, so **seven continuous parameters** fit one knob group.
 Either side can restart at any time, so neither may assume the other's state. The rules, and where
 they live:
 
-- **The panel pulls, never pushes, when a link comes up.** `link.pull()` sends `hello` + `state`
-  on connect and after every reconnect; `Model.sync_from_device` adopts the reply. A device that
-  can't answer falls back to the old `resync()` push, so an older Teensy still works.
-  - **This replaced a real hazard:** reconnect used to call `Model.resync()`, which pushed the
-    panel's values. A ceiling that had rebooted into its saved state would have been overwritten
-    by whatever the panel happened to hold.
+- **Whoever has been running longer wins.** `link.pull()` sends `hello` + `state` on connect and
+  after every reconnect, and `Model.sync_from_device` compares the device's uptime with the
+  panel's:
+  - **The panel just started** (ceiling older): it adopts what is running, so nothing jolts on
+    screen or on the lights.
+  - **The ceiling just restarted** (panel older by more than `RESTART_MARGIN_S` = 2 s): the panel
+    resends what it has been showing, so a mid-show reboot comes back to the same look.
+  - **A device that can't answer** falls back to the old `resync()` push, so an older Teensy
+    still works.
+  - **This replaced a real hazard:** reconnect always called `Model.resync()`, which pushed the
+    panel's values even over a ceiling that had been running for hours without it.
+- **`uptime` means "since this device could run the show"**, not since its process started. The
+  simulator counts from when its control port opens, because it spends its first 6-25 s building
+  the effect DLL; a Teensy counts from boot. The panel compares that number with its own, so it
+  has to mean the same thing on both.
 - **`session`** changes on every device restart. Same session after a reconnect means the link
   merely blipped; a new one means the ceiling restarted, and the panel says so on screen.
+- **A ceiling that has just booted shows nothing until it has heard from a panel**, or until its
+  wait times out and it falls back to its own saved state. Reading state counts as hearing: any
+  command ends the wait. `hello` reports `waiting 1` until then, so the panel can say why the
+  ceiling is dark.
+  - **Simulator:** `--control-wait SECONDS` (default 5, 0 disables), only with `--control-port`.
+  - **Teensy:** same shape. Keep the wait short — it is the one window where the lights depend on
+    the panel, and the fallback must always fire.
 - **`catalog`** is `lc::catalogHash()`: every effect and parameter name, range, default and step.
   `Control/effect_catalog.json` stores the same fingerprint (written by `gen_catalog.py`, which
   reads it from the real library). If they differ, the panel's pads and knobs point at the wrong
