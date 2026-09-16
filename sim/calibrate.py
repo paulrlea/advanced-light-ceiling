@@ -4,6 +4,7 @@ The synthetic source is a toy; this measures what the shared analyzer and every 
 on segments of real tracks, so detection constants and effect responses can be tuned with numbers.
 
     python sim/calibrate.py suggest techno "D:/Music/a.mp3" "D:/Music/b.flac" --add   # propose segments
+    python sim/calibrate.py chunk calibration/audio/set.flac --genre hard_dance        # a recorded set
     python sim/calibrate.py import                  # calibration/segments.json -> calibration/bands/*.npz
     python sim/calibrate.py report                  # analyzer + effect metrics, all segments
     python sim/calibrate.py report --genre techno --effects "Pulse,Beat tiles" --save baseline
@@ -54,6 +55,8 @@ PREROLL_S = 8.0
 MATCH_EARLY_S = 0.03   # a bass hit may be credited to a kick up to this long before it ...
 MATCH_LATE_S = 0.20    # ... or this long after (the chain has a 46 ms window plus smoothing)
 GRID_TOLERANCE_S = 0.07
+LOCK_WIDTH_S = 0.07    # bass hits within this slice of the beat count as locked to it
+ACTIVE_BEAT = 0.25     # a beat whose low end rises by this much of the segment's loud low end has a kick
 
 
 # ------------------------------------------------------------------------------------------ utils
@@ -153,9 +156,51 @@ def reference_labels(stereo, fs, bpm=None):
     envelope = low_flux / (low_flux.max() + 1e-9) + full_flux / (full_flux.max() + 1e-9)
     offset = n_fft / (2 * fs)
     bpm_est = refine_bpm(envelope, rate, times, estimate_bpm(envelope, rate), offset)
-    use_bpm = float(bpm) if bpm else bpm_est
-    beats = beat_grid(envelope, rate, times, use_bpm, offset)
-    return dict(kicks=kicks, beats=beats, bpm=use_bpm, bpm_est=bpm_est)
+    # The grid follows the kicks where there are enough of them: in hard dance the full-band flux is
+    # full of off-beat bass and hats, which pull an envelope-based grid off the beat.
+    fitted = kick_grid(kicks, times[-1], float(bpm) if bpm else bpm_est, fixed_bpm=bool(bpm))
+    if fitted is not None:
+        bpm_est = bpm_est if bpm else fitted[0]
+        use_bpm, beats = fitted
+    else:
+        use_bpm = float(bpm) if bpm else bpm_est
+        beats = beat_grid(envelope, rate, times, use_bpm, offset)
+    # How hard the low end hits on each beat: its rise from just before the beat to the peak just
+    # after, relative to the segment's typical low end. Low values are breakdowns (no kick).
+    period = 60.0 / use_bpm
+    loud = np.percentile(low_amp, 95) + 1e-9
+    beat_low = []
+    for b in beats:
+        before = low_amp[(times >= b - 0.04 - offset) & (times < b - offset)]
+        after = low_amp[(times >= b - offset) & (times < b + min(0.1, period / 3) - offset)]
+        rise = (after.max() - (before.min() if len(before) else 0.0)) if len(after) else 0.0
+        beat_low.append(max(rise, 0.0) / loud)
+    return dict(kicks=kicks, beats=beats, bpm=use_bpm, bpm_est=bpm_est, beat_low=np.array(beat_low))
+
+
+def kick_grid(kicks, duration, bpm, fixed_bpm=False, tolerance=0.035):
+    """(bpm, beat times) of the grid that puts the most kicks within `tolerance` of a beat, or None
+    when too few kicks line up with any grid (a breakdown)."""
+    if len(kicks) < 8:
+        return None
+    candidates = np.array([bpm]) if fixed_bpm else np.arange(bpm - 2.0, bpm + 2.0, 0.02)
+    best = (-1, bpm, 0.0)
+    for c in candidates:
+        period = 60.0 / c
+        phases = np.arange(0.0, period, 0.005)
+        rel = (kicks[None, :] - phases[:, None]) % period
+        hits = (np.minimum(rel, period - rel) < tolerance).sum(axis=1)
+        k = int(np.argmax(hits))
+        if hits[k] > best[0] or (hits[k] == best[0] and abs(c - bpm) < abs(best[1] - bpm)):
+            best = (int(hits[k]), float(c), float(phases[k]))
+    count, c, phase = best
+    if count < 0.3 * len(kicks) or count < 8:
+        return None
+    # Refine the phase to the mean offset of the kicks that lined up.
+    period = 60.0 / c
+    rel = (kicks - phase + period / 2) % period - period / 2
+    phase += float(np.mean(rel[np.abs(rel) < tolerance]))
+    return c, np.arange(phase % period, duration, period)
 
 
 def estimate_bpm(envelope, rate, low=70.0, high=190.0):
@@ -222,7 +267,10 @@ def import_segment(seg, audio_dir):
     labels = reference_labels(stereo, fs, seg.get("bpm"))
     in_segment = lambda a: a[(a >= 0) & (a <= duration)]  # noqa: E731
     kicks = in_segment(labels["kicks"] - preroll)
-    beats = in_segment(labels["beats"] - preroll)
+    beat_times = labels["beats"] - preroll
+    keep = (beat_times >= 0) & (beat_times <= duration)
+    beats = beat_times[keep]
+    beat_low = labels["beat_low"][keep]
     drops = np.array([parse_time(d) - start for d in seg.get("drops", [])], float)
 
     to_u8 = lambda a: np.round(np.array(a) * 255).astype(np.uint8)  # noqa: E731
@@ -232,9 +280,9 @@ def import_segment(seg, audio_dir):
     BANDS.mkdir(parents=True, exist_ok=True)
     out = BANDS / f"{seg['id']}.npz"
     np.savez_compressed(out, t=np.array(t, np.float32), left=to_u8(left), right=to_u8(right),
-                        ref=np.array(ref, np.float32), kicks=kicks, beats=beats, drops=drops,
+                        ref=np.array(ref, np.float32), kicks=kicks, beats=beats, beat_low=beat_low, drops=drops,
                         bpm=labels["bpm"], bpm_est=labels["bpm_est"], meta=json.dumps(meta))
-    return out, len(t), labels, kicks, beats
+    return out, len(t), labels, kicks, beats, beat_low
 
 
 def cmd_import(args):
@@ -244,7 +292,7 @@ def cmd_import(args):
         sys.exit("no segments to import")
     for seg in chosen:
         try:
-            out, frames, labels, kicks, beats = import_segment(seg, audio_dir)
+            out, frames, labels, kicks, beats, beat_low = import_segment(seg, audio_dir)
         except FileNotFoundError as e:
             print(f"{seg['id']:28s} MISSING {e}")
             continue
@@ -253,9 +301,10 @@ def cmd_import(args):
             bpm_note = f" (manifest {seg['bpm']}, estimate {labels['bpm_est']:.1f})"
             if abs(labels["bpm_est"] - float(seg["bpm"])) > 1.5:
                 bpm_note += " <- check"
-        kicks_per_beat = len(kicks) / max(len(beats), 1)
-        print(f"{seg['id']:28s} {frames:5d} frames, {labels['bpm']:.1f} BPM{bpm_note}, "
-              f"{len(kicks)} kicks on {len(beats)} beats ({kicks_per_beat:.2f} per beat) -> {out.relative_to(ROOT)}")
+        on, off = split_on_beat(kicks, beats, 60.0 / labels["bpm"])
+        active = int(np.sum(beat_low >= ACTIVE_BEAT))
+        print(f"{seg['id']:28s} {frames:5d} frames, {labels['bpm']:.1f} BPM{bpm_note}, {len(beats)} beats, "
+              f"{active} with a low-end hit; ref kicks {len(on)} on the beat, {len(off)} off it")
 
 
 # ----------------------------------------------------------------------------------------- report
@@ -272,7 +321,8 @@ def load_segments(genre=None, only=None):
             continue
         segs.append(dict(meta=meta, t=d["t"], left=d["left"].astype(np.float32) / 255.0,
                          right=d["right"].astype(np.float32) / 255.0, ref=d["ref"], kicks=d["kicks"],
-                         beats=d["beats"], drops=d["drops"], bpm=float(d["bpm"]), bpm_est=float(d["bpm_est"])))
+                         beats=d["beats"], beat_low=d["beat_low"] if "beat_low" in d else np.ones(len(d["beats"])),
+                         drops=d["drops"], bpm=float(d["bpm"]), bpm_est=float(d["bpm_est"])))
     return segs
 
 
@@ -314,7 +364,16 @@ def run_segment(engine, seg, effect_index, params=None, collect_leds=False):
     return np.array(rows, np.float32), (np.array(leds, np.uint8) if collect_leds else None)
 
 
-def match_events(detections, references):
+def split_on_beat(kicks, beats, period, tolerance=0.04):
+    """(on-beat kicks, off-beat low hits): hard dance puts bass hits between the kicks."""
+    if len(beats) == 0 or len(kicks) == 0:
+        return kicks, np.array([])
+    rel = (kicks - beats[0] + period / 2) % period - period / 2
+    on = np.abs(rel) < tolerance
+    return kicks[on], kicks[~on]
+
+
+def match_events(detections, references, late=MATCH_LATE_S):
     """Greedy one-to-one matching of detection times to reference times within the lag window."""
     refs = list(references)
     used = np.zeros(len(refs), bool)
@@ -323,7 +382,7 @@ def match_events(detections, references):
         best, best_j = None, -1
         for j, r in enumerate(refs):
             lag = d - r
-            if used[j] or lag < -MATCH_EARLY_S or lag > MATCH_LATE_S:
+            if used[j] or lag < -MATCH_EARLY_S or lag > late:
                 continue
             if best is None or abs(lag) < abs(best):
                 best, best_j = lag, j
@@ -337,12 +396,33 @@ def analyzer_metrics(seg, rows):
     t = seg["t"]
     hits = t[rows[:, 6] > 0.5]
     onsets = t[rows[:, 5] > 0.5]
-    kicks = seg["kicks"]
-    lags = match_events(hits, kicks)
+    period_beat = 60.0 / seg["bpm"]
+    # Scored against the beat grid, not individual detected kicks: in a DJ set the tempo is steady,
+    # while distorted hard dance kicks defeat a simple kick detector. Active beats are the ones where
+    # the low end hits (breakdowns excluded).
+    beats = seg["beats"]
+    kicks = beats[seg["beat_low"] >= ACTIVE_BEAT]
+    # The grid's phase can be off by tens of ms on a track (the reference fits it to low-end hits,
+    # which aren't always the kick's attack), so hits aren't judged against the grid's exact beat
+    # time. Instead: find the 70 ms slice of the beat where most hits land (their lock phase), then
+    # recall = active beats with a hit in that slice, precision = hits that land in it.
+    lock_width = LOCK_WIDTH_S
+    if len(beats) and len(hits):
+        phase = (hits - beats[0]) % period_beat
+        starts = np.arange(0.0, period_beat, 0.005)
+        rel = (phase[None, :] - starts[:, None]) % period_beat
+        counts = (rel < lock_width).sum(axis=1)
+        lock = float(starts[int(np.argmax(counts))])
+        in_lock = ((phase - lock) % period_beat) < lock_width
+        locked_hits = hits[in_lock]
+        lags = match_events(locked_hits, kicks + lock, late=lock_width) if len(kicks) else np.array([])
+        off_lags = hits[~in_lock]
+        latency = (lock + lock_width / 2) if lock + lock_width / 2 < period_beat / 2 else lock + lock_width / 2 - period_beat
+    else:
+        lags, off_lags, latency = np.array([]), hits, float("nan")
     precision = len(lags) / max(len(hits), 1)
     recall = len(lags) / max(len(kicks), 1)
     f1 = 2 * precision * recall / max(precision + recall, 1e-9)
-    latency = float(np.median(lags)) if len(lags) else float("nan")
     # Onsets on the 8th-note grid, allowing for the chain's latency.
     period = 60.0 / seg["bpm"] / 2
     if len(seg["beats"]) and len(onsets):
@@ -357,7 +437,8 @@ def analyzer_metrics(seg, rows):
         v = rows[:, col]
         stats[name] = dict(p5=float(np.percentile(v, 5)), p50=float(np.percentile(v, 50)),
                            p95=float(np.percentile(v, 95)))
-    return dict(kicks=len(kicks), hits=len(hits), precision=precision, recall=recall, f1=f1, latency_s=latency,
+    return dict(kicks=len(kicks), off_beat_bass=len(off_lags), hits_on_off_beat=len(off_lags),
+                hits=len(hits), precision=precision, recall=recall, f1=f1, latency_s=latency,
                 onsets_per_s=len(onsets) / duration, onsets_off_grid=off_grid, bpm=seg["bpm"],
                 bpm_est=seg["bpm_est"], features=stats)
 
@@ -430,8 +511,8 @@ def cmd_report(args):
 
         print(f"{len(segs)} segments: " + ", ".join(s["meta"]["id"] for s in segs))
         print("\nANALYZER (shared by every effect)")
-        print(f"{'segment':26s} {'genre':10s} {'bpm':>5s} {'kicks':>5s} {'hits':>5s} {'prec':>5s} {'recall':>6s} "
-              f"{'F1':>5s} {'lat ms':>6s} {'ons/s':>5s} {'offgrid':>7s}  bass p5/p50/p95   level p5/p50/p95")
+        print(f"{'segment':26s} {'genre':10s} {'bpm':>5s} {'kicks':>5s} {'offb':>4s} {'hits':>5s} {'prec':>5s} {'recall':>6s} "
+              f"{'F1':>5s} {'phase':>6s} {'ons/s':>5s} {'offgrid':>7s}  bass p5/p50/p95   level p5/p50/p95")
         by_genre = {}
         for seg in segs:
             rows, _ = run_segment(engine, seg, cheap)
@@ -439,12 +520,12 @@ def cmd_report(args):
             result["segments"][seg["meta"]["id"]] = dict(genre=seg["meta"]["genre"], **m)
             by_genre.setdefault(seg["meta"]["genre"], []).append(m)
             b, lv = m["features"]["bass"], m["features"]["level"]
-            print(f"{seg['meta']['id'][:26]:26s} {seg['meta']['genre'][:10]:10s} {m['bpm']:5.0f} {m['kicks']:5d} "
+            print(f"{seg['meta']['id'][:26]:26s} {seg['meta']['genre'][:10]:10s} {m['bpm']:5.0f} {m['kicks']:5d} {m['off_beat_bass']:4d} "
                   f"{m['hits']:5d} {m['precision']:5.2f} {m['recall']:6.2f} {m['f1']:5.2f} "
                   f"{1000 * m['latency_s']:6.0f} {m['onsets_per_s']:5.1f} {m['onsets_off_grid']:7.2f}  "
                   f"{b['p5']:.2f}/{b['p50']:.2f}/{b['p95']:.2f}   {lv['p5']:.2f}/{lv['p50']:.2f}/{lv['p95']:.2f}")
         for genre, ms in by_genre.items():
-            print(f"{'  mean: ' + genre:37s} {'':11s} {summarise(m['precision'] for m in ms):5.2f} "
+            print(f"{'  mean: ' + genre:37s} {'':16s} {summarise(m['precision'] for m in ms):5.2f} "
                   f"{summarise(m['recall'] for m in ms):6.2f} {summarise(m['f1'] for m in ms):5.2f} "
                   f"{1000 * summarise(m['latency_s'] for m in ms):6.0f} {summarise(m['onsets_per_s'] for m in ms):5.1f} "
                   f"{summarise(m['onsets_off_grid'] for m in ms):7.2f}")
@@ -493,7 +574,8 @@ def compare(result, name):
     print(f"\nCHANGE vs {name} ({old['created']})")
     changed = {k: (old["analyzer"].get(k), v) for k, v in result["analyzer"].items() if old["analyzer"].get(k) != v}
     if changed:
-        print("  analyzer: " + ", ".join(f"{k} {a:g} -> {b:g}" for k, (a, b) in changed.items()))
+        print("  analyzer: " + ", ".join(f"{k} {'(new)' if a is None else format(a, 'g')} -> {b:g}"
+                                          for k, (a, b) in changed.items()))
     shared = [s for s in result["segments"] if s in old["segments"]]
     for key in ("f1", "precision", "recall", "latency_s", "onsets_per_s", "onsets_off_grid"):
         a = summarise(old["segments"][s][key] for s in shared)
@@ -593,6 +675,31 @@ def cmd_suggest(args):
         print(f"\nadded {len(added)} segments to {MANIFEST.relative_to(ROOT)} (review the times, then run import)")
 
 
+def cmd_chunk(args):
+    """A long recording (a DJ set has no clean boundaries) as back-to-back segments."""
+    import soundfile as sf
+    path = pathlib.Path(args.file)
+    info = sf.info(str(path))
+    duration = info.frames / info.samplerate
+    prefix = args.prefix or "".join(ch if ch.isalnum() else "_" for ch in path.stem.lower()).strip("_")
+    data = json.loads(MANIFEST.read_text(encoding="utf-8")) if MANIFEST.exists() else dict(audio_dir="", segments=[])
+    known = {s["id"] for s in data["segments"]}
+    added = 0
+    start = args.skip
+    k = 0
+    while start + args.length <= duration:
+        seg_id = f"{prefix}_{k:03d}"
+        if seg_id not in known:
+            data["segments"].append(dict(id=seg_id, file=str(path.resolve()), start=round(start, 2),
+                                         duration=args.length, genre=args.genre, section="set", drops=[]))
+            added += 1
+        start += args.length
+        k += 1
+    MANIFEST.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"{path.name}: {duration / 60:.1f} min -> {k} segments of {args.length:g} s ({added} new) "
+          f"in {MANIFEST.relative_to(ROOT)}")
+
+
 # ------------------------------------------------------------------------------------------ sweep
 def cmd_sweep(args):
     segs = load_segments(args.genre, args.only)
@@ -625,7 +732,7 @@ def cmd_sweep(args):
                            min(m["f1"] for m in ms), combo))
         scores.sort(key=lambda s: (s[0], s[4]), reverse=True)
         print(f"done in {time.perf_counter() - started:.0f} s\n")
-        print(f"{'F1':>5s} {'worst':>5s} {'prec':>5s} {'recall':>6s} {'lat ms':>6s}  settings")
+        print(f"{'F1':>5s} {'worst':>5s} {'prec':>5s} {'recall':>6s} {'phase':>6s}  settings")
         for f1, prec, rec, lat, worst, combo in scores[:args.top]:
             print(f"{f1:5.2f} {worst:5.2f} {prec:5.2f} {rec:6.2f} {1000 * lat:6.0f}  " +
                   ", ".join(f"{n}={v:g}" for n, v in zip(names, combo)))
@@ -682,7 +789,7 @@ def cmd_selftest(args):
     sf.write(str(path), x.T, fs)
     start, duration = 4.0, 34.0
     seg = dict(id="_selftest_128", file=str(path), start=start, duration=duration, genre="selftest")
-    out, frames, labels, kicks, beats = import_segment(seg, audio_dir)
+    out, frames, labels, kicks, beats, _ = import_segment(seg, audio_dir)
     truth = truth[(truth >= start) & (truth <= start + duration)] - start
     lags = match_events(kicks, truth)
     failures = []
@@ -736,9 +843,15 @@ def main():
     p.add_argument("genre", help="genre label for the proposals, e.g. house, techno, hard_dance")
     p.add_argument("files", nargs="+", help="audio files (relative to the manifest's audio_dir, or absolute)")
     p.add_argument("--add", action="store_true", help="append the proposals to calibration/segments.json")
+    p = sub.add_parser("chunk", help="add a long recording (a DJ set) as back-to-back segments")
+    p.add_argument("file")
+    p.add_argument("--genre", required=True)
+    p.add_argument("--length", type=float, default=30.0)
+    p.add_argument("--skip", type=float, default=0.0, help="seconds to skip at the start")
+    p.add_argument("--prefix", help="segment id prefix (default: the file name)")
     sub.add_parser("selftest", help="check the importer and reference detector on a generated track")
     args = ap.parse_args()
-    commands = {"import": cmd_import, "report": cmd_report, "sweep": cmd_sweep, "suggest": cmd_suggest,
+    commands = {"import": cmd_import, "report": cmd_report, "sweep": cmd_sweep, "suggest": cmd_suggest, "chunk": cmd_chunk,
                 "selftest": cmd_selftest}
     return commands[args.command](args) or 0
 

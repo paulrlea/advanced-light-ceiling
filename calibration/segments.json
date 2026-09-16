@@ -1,0 +1,311 @@
+{
+  "audio_dir": "",
+  "segments": [
+    {
+      "id": "hd_set1_000",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 0.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_001",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 30.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_002",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 60.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_003",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 90.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_004",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 120.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_005",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 150.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_006",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 180.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_007",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 210.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_008",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 240.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_009",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 270.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_010",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 300.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_011",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 330.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_012",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 360.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_013",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 390.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_014",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 420.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_015",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 450.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_016",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 480.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_017",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 510.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_018",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 540.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_019",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 570.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_020",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 600.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_021",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 630.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_022",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 660.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_023",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 690.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_024",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 720.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_025",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 750.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_026",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 780.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_027",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 810.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_028",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 840.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_029",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 870.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_030",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 900.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_031",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 930.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_032",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 960.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    },
+    {
+      "id": "hd_set1_033",
+      "file": "C:\\Users\\garre\\Documents\\LightCeiling\\calibration\\audio\\set_hard_dance_20260916.flac",
+      "start": 990.0,
+      "duration": 30.0,
+      "genre": "hard_dance",
+      "section": "set",
+      "drops": []
+    }
+  ]
+}

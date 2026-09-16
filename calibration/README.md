@@ -27,6 +27,14 @@ Run from the repo root with the full Python path from `CLAUDE.md`.
    `build+drop` segment for each breakdown of 8 s or more (16 s before the kicks return to 16 s after).
    Check the proposals in `segments.json`: fix a BPM from your DJ software if it differs, move a drop
    time, or delete segments that aren't representative.
+   **Or record a set as it plays** (no files needed; a DJ set has no clean track boundaries, so
+   it is cut into back-to-back segments instead):
+   ```
+   python sim/record_loopback.py --minutes 18 --out calibration/audio/set_hard_dance.flac
+   python sim/calibrate.py chunk calibration/audio/set_hard_dance.flac --genre hard_dance
+   ```
+   The recording is whatever the PC plays (after app volume), notifications included, and stays in
+   `calibration/audio/`. Segments from a set have `section: set`, no drop labels and an estimated BPM.
 2. **Import:** `python sim/calibrate.py import` (or `--only id1,id2`). It prints each segment's BPM,
    the manifest's BPM against the estimate (`<- check` if they differ by more than 1.5), and how many
    reference kicks it found per beat. For four-on-the-floor sections that should be close to 1.00.
@@ -74,9 +82,10 @@ Start with **house, techno and hard dance**; the plan is an analyzer profile per
 
 | Column | Meaning |
 |---|---|
-| kicks, hits | reference kicks in the raw audio; bass hits the analyzer reported |
-| prec, recall, F1 | bass hits that match a kick (30 ms early to 200 ms late), kicks that got a hit, and their balance |
-| lat ms | median delay from the kick in the audio to the bass hit (the FFT window, smoothing and detection) |
+| kicks | active beats: beats of the grid where the low end hits (breakdowns don't count) |
+| offb, hits | bass hits outside the lock slice (below); all bass hits the analyzer reported |
+| prec, recall, F1 | hits in the lock slice that match an active beat / all hits; active beats that got one; their balance |
+| phase | where in the beat the hits lock, in ms after the grid's beat (the middle of the 70 ms slice holding the most hits) |
 | ons/s, offgrid | onsets per second, and the share not within 70 ms of an 8th note: a twitchiness measure |
 | bass / level p5/p50/p95 | spread of the feature values: a narrow spread high up means a dense mix looks flat |
 
@@ -99,7 +108,13 @@ tracks`) are rough hints, not verdicts. Scrolling and ambient effects aren't mea
 - **The chain is `sim/dsp.py`,** the numpy port of the Visualizer, fed the digital file. The Teensy
   adds the analog front end, ADC noise and whatever volume the DJ mixer sends. Spot-check a finished
   tuning with `--source teensy` or a Teensy recording.
-- **Reference kicks come from a detector** (low-band amplitude jumps). `selftest` checks it on a
-  generated track (56/56 kicks, worst timing error 8.7 ms), not on real music; watch the kicks-per-beat
-  figure on import.
+- **Scoring is against the beat grid, not individual kicks.** The reference kick detector (low-band
+  amplitude jumps) passes `selftest` (56/56 kicks, worst timing error 8.7 ms on a generated track) but
+  misses many distorted hard dance kicks and catches off-beat bass. The grid is fitted to the kicks it
+  does find, which holds the tempo well but can put a track's phase tens of ms off (one track in the
+  first hard dance set came out ~90 ms early). So hits are judged by how tightly they lock to *one*
+  point in the beat, and `phase` is only an absolute latency where the grid is right. On the generated
+  track the analyzer's hits land 29-35 ms after the kick.
+- **Active beats in breakdowns and transitions are ambiguous,** so low F1 there says less than in
+  driving sections.
 - **The report runs at the audio rate (86 frames/s),** not the LED rate, to stay quick.
