@@ -23,7 +23,7 @@ PAGES = ("effect", "sound", "global")
 TOGGLE_PADS = (0, 1, 2, 3)          # on/off settings of the current page (knobs suit these badly)
 PRESET_PADS = (4, 5)                # tap to recall, hold to save
 KNOB_PAGE_PAD = 6                   # cycles the knobs through effect / sound / global
-NEXT_PAGE_PAD = 7                   # paging, or a third preset slot when nothing needs paging
+NEXT_PAGE_PAD = 7                   # paging; else the effect's trigger; else a third preset slot
 PRESET_SLOTS = 3                    # the two fixed slots plus pad B8 when it is free
 HOLD_S = 1.0                        # press longer than this to save instead of recall
 RESTART_MARGIN_S = 2.0              # uptime difference that counts as 'one of us just restarted'
@@ -37,6 +37,30 @@ ARM_S = 5.0                         # tap a pad to preview, tap again within thi
 EFFECT_STEP = 0.7                   # joystick push that counts as "next effect"
 REARM = 0.1
 
+# Keys: 25 keys from C at octave 0. Black keys choose the ten multi-colour palettes and white keys
+# the fifteen colour families, low to high, matching lc/Palette.h's order.
+KEYS_BASE_NOTE = 48
+BLACK_OFFSETS = (1, 3, 6, 8, 10, 13, 15, 18, 20, 22)
+WHITE_OFFSETS = (0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24)
+# Colour settings go before `effect` when the panel resends its state, so re-selecting an effect
+# applies the colour mode the same way it did the first time.
+COLOR_SETTINGS = ("palette", "color_mode", "color_cycle_s")
+
+
+def palette_for_note(note):
+    """The palette index a key chooses, or None for a note outside the 25 keys."""
+    offset = note - KEYS_BASE_NOTE
+    if offset in BLACK_OFFSETS:
+        return BLACK_OFFSETS.index(offset)
+    if offset in WHITE_OFFSETS:
+        return len(BLACK_OFFSETS) + WHITE_OFFSETS.index(offset)
+    return None
+
+
+def note_for_palette(index):
+    offsets = BLACK_OFFSETS + WHITE_OFFSETS
+    return KEYS_BASE_NOTE + offsets[index] if 0 <= index < len(offsets) else None
+
 
 @dataclass
 class Setting:
@@ -49,6 +73,7 @@ class Setting:
     unit: str = ""
     group: str = "effect"
     value: float = None
+    labels: list = None     # a name for each step, e.g. colour modes (shown instead of the number)
 
     def __post_init__(self):
         if self.value is None:
@@ -76,6 +101,8 @@ class Setting:
         return round(value, 6)
 
     def text(self):
+        if self.labels and float(self.value).is_integer() and 0 <= int(self.value - self.min) < len(self.labels):
+            return self.labels[int(self.value - self.min)]
         if self.step == 1 and self.min == 0 and self.max == 1:
             return "on" if self.value >= 0.5 else "off"
         if self.step >= 1 and float(self.value).is_integer():
@@ -94,6 +121,8 @@ class Effect:
     description: str
     settings: list = field(default_factory=list)
     preview: list = field(default_factory=list)   # still frame rows of "#rrggbb" (gen_catalog.py)
+    trigger: str = ""                             # pad B8 label, "" if the effect has no trigger
+    signature_palette: int = None                 # the effect's own palette index, if it has one
 
 
 def _slug(text):
@@ -107,7 +136,8 @@ class Model:
         self.preset_dir = pathlib.Path(preset_dir)
         self.effects = [
             Effect(e["index"], e["name"], e["description"],
-                   [Setting(group="effect", **p) for p in e["params"]], e.get("preview", []))
+                   [Setting(group="effect", **p) for p in e["params"]], e.get("preview", []),
+                   e.get("trigger", ""), e.get("signature_palette"))
             for e in catalog["effects"]
         ]
         self.started_at = time.monotonic()                # compared with the ceiling's uptime
@@ -115,6 +145,8 @@ class Model:
         self.device_session = None                        # changes when the ceiling restarts
         self.sound = [Setting(group="sound", **p) for p in catalog["sound_params"]]
         self.globals = [Setting(group="global", **p) for p in catalog["global_params"]]
+        self.palettes = catalog.get("palettes", [])      # [{index, name, family, colors}]
+        self.triggering = False                           # pad B8 held as a trigger
         self.effect_index = 0
         self.armed_effect = None        # (index, armed_at): previewed, waiting for the second tap
         self.strobing = False
@@ -230,7 +262,9 @@ class Model:
         return PRESET_PADS + ((NEXT_PAGE_PAD,) if self.b8_role() == "preset" else ())
 
     def b8_role(self):
-        return "page" if self.knob_banks() > 1 or self.toggle_pages() > 1 else "preset"
+        if self.knob_banks() > 1 or self.toggle_pages() > 1:
+            return "page"
+        return "trigger" if self.effect.trigger else "preset"
 
     def toggle_pads(self):
         """Bank B pads 1-4: the current page's on/off settings, paged if there are more."""
@@ -258,6 +292,8 @@ class Model:
             self._joystick(event)
         elif isinstance(event, Key):
             self.last_key = (event.note, event.velocity, time.monotonic()) if event.pressed else None
+            if event.pressed:
+                self._key(event.note)
             self._emit("keys")
 
     def _knob(self, event):
@@ -279,17 +315,25 @@ class Model:
     def _pad(self, event):
         self.bank = event.bank
         key = (event.bank, event.index)
+        trigger_pad = event.bank == "B" and event.index == NEXT_PAGE_PAD and \
+            (self.triggering or self.b8_role() == "trigger")
         if event.pressed:
             self.pads_down.add(key)
             self._pad_down_at[key] = time.monotonic()
             if event.bank == "A" and event.index == STROBE_PAD:
                 self._strobe(True)
+            elif trigger_pad:
+                self._trigger(True, event.velocity)
             self._emit("pads")
             return
         self.pads_down.discard(key)
         held = time.monotonic() - self._pad_down_at.get(key, time.monotonic())
         if event.bank == "A" and event.index == STROBE_PAD:
             self._strobe(False)
+            self._emit("pads")
+            return
+        if trigger_pad:
+            self._trigger(False)
             self._emit("pads")
             return
         if event.bank == "A":
@@ -310,6 +354,38 @@ class Model:
             self.link.set("strobe", 1 if on else 0)
         self.message = f"strobe {'on' if on else 'off'}"
         self._emit("pads")
+
+    def _trigger(self, down, velocity=127):
+        """Pad B8, for an effect with a trigger: press fires it, release lets go (holds matter)."""
+        if down == self.triggering:
+            return
+        self.triggering = down
+        if self.link is not None:
+            self.link.trigger(down, max(0.0, min(1.0, velocity / 127.0)) if down else 0.0)
+        self.message = f"{self.effect.trigger.lower()} {'on' if down else 'off'}" if self.effect.trigger else ""
+
+    def _key(self, note):
+        """A key chooses a palette: black keys multi-colour, white keys a colour family."""
+        index = palette_for_note(note)
+        palette = self.setting("palette", "global")
+        if index is None or palette is None:
+            self.message = "key outside the palette keys (octave buttons back to 0?)"
+            return
+        palette.value = palette.clamped(index)
+        self._send(palette)
+        self.message = f"palette: {palette.text()}"
+        self._emit("knobs")
+
+    def apply_report(self, name, value):
+        """A value the ceiling changed by itself (e.g. a random palette on effect change)."""
+        setting = next((s for s in self.sound + self.globals if s.command == name), None)
+        if setting is None or setting.value == setting.clamped(value):
+            return
+        setting.value = setting.clamped(value)
+        if name == "palette":
+            self.message = f"palette: {setting.text()}"
+        self._emit("knobs")
+        self._emit("keys")
 
     def _bank_a(self, index):
         if index == NEXT_PAGE_PAD:
@@ -475,9 +551,13 @@ class Model:
         """
         if self.link is None:
             return
+        colours = [s for s in self.globals if s.name in COLOR_SETTINGS]
+        for setting in colours:
+            self.link.set(setting.command, setting.value)
         self.link.select_effect(self.effect_index)
         for setting in self.effect.settings + self.sound + self.globals:
-            self.link.set(setting.command, setting.value)
+            if setting not in colours:
+                self.link.set(setting.command, setting.value)
         self.message = "resent the settings after reconnecting"
         self._emit("pads")
 

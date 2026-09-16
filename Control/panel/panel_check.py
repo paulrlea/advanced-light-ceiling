@@ -97,6 +97,9 @@ def test_model():
             check(f"K1 is the strobe rate on the {page} page",
                   model.page_settings()[0].name == "strobe_bpm",
                   model.page_settings()[0].name)
+        def by_name(name):
+            return next(e.index for e in model.effects if e.name == name)
+
         model.set_page("effect")
 
         # K2 is the effect's first continuous parameter and a click sends it.
@@ -111,23 +114,24 @@ def test_model():
         check("counter-clockwise returns it", abs(first.value - before) < 1e-6, f"{first.value}")
 
         # Two taps to change effect: the first only arms a preview.
-        tap(17)                                     # bank A pad 2 = Bass ripple
-        check("one tap does not change the effect", model.effect.name == "Spectrum bars",
+        first_effect, second_effect = model.effects[0].name, model.effects[1].name
+        tap(17)                                     # bank A pad 2 = the second effect
+        check("one tap does not change the effect", model.effect.name == first_effect,
               model.effect.name)
         check("one tap arms it", model.armed_effect is not None
-              and model.preview_effect().name == "Bass ripple", model.preview_effect().name)
+              and model.preview_effect().name == second_effect, model.preview_effect().name)
         check("nothing was sent yet", not any(t.startswith("effect") for _, t in link.log))
         tap(17)
-        check("the second tap switches", model.effect.name == "Bass ripple", model.effect.name)
+        check("the second tap switches", model.effect.name == second_effect, model.effect.name)
         check("the switch was sent", any(t.startswith("effect") for _, t in link.log))
         check("the preview follows the live effect", model.armed_effect is None
-              and model.preview_effect().name == "Bass ripple")
+              and model.preview_effect().name == second_effect)
 
         # An expired window re-arms instead of switching.
-        tap(18)                                     # pad 3 = Pulse
+        tap(18)                                     # pad 3 = the third effect
         model.armed_effect = (model.armed_effect[0], model.armed_effect[1] - model_mod.ARM_S - 0.1)
         tap(18)
-        check("a lapsed window re-arms, never switches", model.effect.name == "Bass ripple"
+        check("a lapsed window re-arms, never switches", model.effect.name == second_effect
               and model.armed_effect is not None, model.effect.name)
         model.armed_effect = None
 
@@ -143,8 +147,8 @@ def test_model():
               link.log[-1][1])
         check("it never changed the effect", model.effect.name == was)
 
-        # Bank B: toggles, presets, page cycling.
-        model.select_effect(0)
+        # Bank B: toggles, presets, page cycling (on an effect with toggles and no trigger).
+        model.select_effect(by_name("Spectrum bars"))
         toggle = model.toggle_pads()[0]
         check("a toggle sits on pad B1", toggle is not None and toggle.is_toggle,
               toggle.name if toggle else "none")
@@ -170,16 +174,51 @@ def test_model():
         tap(36)
         check("tap recalls it", abs(tuned.value - saved) < 1e-6, f"{tuned.value} vs {saved}")
 
-        # Keys are parked but still visible.
+        # Pad B8 is the effect's trigger when it has one: press fires, release lets go.
+        model.select_effect(by_name("Build & drop"))
+        check("pad B8 is the trigger on an effect that has one",
+              model.b8_role() == "trigger" and model.preset_pads() == (4, 5), model.b8_role())
+        feed(messages_for("note_on", channel=9, note=39, velocity=127))
+        check("pressing B8 fires it at full velocity", link.log[-1][1] == "trigger 1 1.00", link.log[-1][1])
+        check("it shows as held", model.triggering)
+        feed(messages_for("note_off", channel=9, note=39, velocity=0))
+        check("releasing B8 lets go", link.log[-1][1] == "trigger 0" and not model.triggering,
+              link.log[-1][1])
+
+        # Keys choose palettes: black keys multi-colour, white keys colour families.
         feed(messages_for("note_on", channel=0, note=60, velocity=80))
         check("keys reach the model", model.last_key is not None and model.last_key[0] == 60)
+        palette = model.setting("palette", "global")
+        check("middle C (a white key) picks a colour family",
+              palette is not None and model.palettes[int(palette.value)]["family"], palette.text())
+        feed(messages_for("note_on", channel=0, note=49, velocity=80))   # the first black key
+        check("the first black key picks the first multi-colour palette",
+              int(palette.value) == 0 and link.log[-1][1] == "set palette 0",
+              f"{palette.text()} / {link.log[-1][1]}")
+        check("every palette has exactly one key",
+              sorted(model_mod.palette_for_note(model_mod.KEYS_BASE_NOTE + n) for n in range(25))
+              == list(range(25)))
+        model.apply_report("palette", 3)
+        check("a palette the ceiling picked by itself is mirrored", int(palette.value) == 3, palette.text())
+        mode = model.setting("color_mode", "global")
+        check("colour modes show by name", mode is not None and mode.text() == "defaults",
+              mode.text() if mode else "no color_mode")
+
+        # Resending the state puts the colour before the effect, so the mode applies the same way.
+        link.log.clear()
+        model.resync()
+        sent = [t for _, t in link.log]
+        effect_at = next(i for i, t in enumerate(sent) if t.startswith("effect"))
+        check("resync sends the colour before the effect",
+              all(any(t.startswith(f"set {name}") for t in sent[:effect_at]) for name in model_mod.COLOR_SETTINGS),
+              " | ".join(sent[:effect_at + 1]))
 
         # Pads in CC and program-change mode behave the same (two taps, same pad).
         model.select_effect(0)
         feed(messages_for("control_change", channel=9, control=17, value=127))
         feed(messages_for("control_change", channel=9, control=17, value=0))
         feed(messages_for("program_change", channel=9, program=17))
-        check("CC and PROG pads arm then commit", model.effect.name == "Bass ripple",
+        check("CC and PROG pads arm then commit", model.effect.name == model.effects[1].name,
               model.effect.name)
 
 

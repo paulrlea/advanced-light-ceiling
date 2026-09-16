@@ -20,6 +20,16 @@ READ_TIMEOUT_S = 0.005
 TEENSY_VID = 0x16C0
 
 
+def _report(link, reply):
+    """`# report <setting> <value>`: a value the device changed by itself (see control_server)."""
+    words = reply.split()
+    if len(words) >= 4 and link.on_report is not None:
+        try:
+            link.on_report(words[2], float(words[3]))
+        except Exception:                       # a bad report must never kill the link thread
+            pass
+
+
 def _announce(link, snapshot=None):
     """A link came up. main.py points this at Model.sync_from_device: the ceiling owns live state,
     so the panel mirrors what is running instead of pushing what it happens to remember."""
@@ -119,6 +129,7 @@ class NullLink:
 
     def __init__(self, log_size=200):
         self.on_reconnect = None
+        self.on_report = None
         self.device = None
         self.log = []
         self.log_size = log_size
@@ -136,6 +147,9 @@ class NullLink:
 
     def select_effect(self, index):
         self._record(f"effect {index}")
+
+    def trigger(self, down, velocity=1.0):
+        self._record(f"trigger 1 {velocity:.2f}" if down else "trigger 0")
 
     def save(self):
         self._record("save")
@@ -183,6 +197,7 @@ class TeensyLink:
         self.device = None                      # last hello/state snapshot
         self._sync = DeviceSync()
         self.on_reconnect = None                # set by main.py; see _announce
+        self.on_report = None                   # set by main.py; see _report
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="teensy-link")
@@ -196,6 +211,10 @@ class TeensyLink:
     def select_effect(self, index):
         self.outbox.command(f"effect {int(index)}")
 
+    def trigger(self, down, velocity=1.0):
+        # A command, not a coalesced setting: press and release must both arrive, in order.
+        self.outbox.command(f"trigger 1 {velocity:.2f}" if down else "trigger 0")
+
     def save(self):
         self.outbox.command("save")
 
@@ -208,6 +227,9 @@ class TeensyLink:
     def _handle_reply(self, reply):
         self.replies.append(reply)
         del self.replies[:-50]
+        if reply.startswith("# report"):
+            _report(self, reply)
+            return
         self._sync.feed(reply)
         if self._sync.done:
             self.device = self._sync.snapshot()
@@ -254,7 +276,7 @@ class TeensyLink:
         ports = [q.device for q in list_ports.comports() if q.vid == TEENSY_VID]
         port = self.port_name if self.port_name in ports else (ports[0] if ports else None)
         if port is None:
-            self.status = "no teensy — waiting"
+            self.status = "no teensy â€” waiting"
             return False
         try:
             self.serial = serial.Serial(port, timeout=0.2)
@@ -311,6 +333,7 @@ class SimLink:
         self.device = None                      # last hello/state snapshot
         self._sync = DeviceSync()
         self.on_reconnect = None                # set by main.py; see _announce
+        self.on_report = None                   # set by main.py; see _report
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="sim-link")
@@ -324,6 +347,10 @@ class SimLink:
     def select_effect(self, index):
         self.outbox.command(f"effect {int(index)}")
 
+    def trigger(self, down, velocity=1.0):
+        # A command, not a coalesced setting: press and release must both arrive, in order.
+        self.outbox.command(f"trigger 1 {velocity:.2f}" if down else "trigger 0")
+
     def save(self):
         self.outbox.command("save")            # the simulator has nothing to save; it replies err
 
@@ -336,6 +363,9 @@ class SimLink:
     def _handle_reply(self, reply):
         self.replies.append(reply)
         del self.replies[:-50]
+        if reply.startswith("# report"):
+            _report(self, reply)
+            return
         self._sync.feed(reply)
         if self._sync.done:
             self.device = self._sync.snapshot()
@@ -390,7 +420,7 @@ class SimLink:
             self.socket = socket.create_connection(self.address, timeout=2)
             self.socket.settimeout(READ_TIMEOUT_S)
         except OSError:
-            self.status = f"simulator at {host}:{port} — reconnecting"
+            self.status = f"simulator at {host}:{port} â€” reconnecting"
             return False
         self.connected = True
         self.status = f"simulator at {host}:{port}"

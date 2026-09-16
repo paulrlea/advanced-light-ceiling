@@ -407,30 +407,47 @@ class PreviewPane(Section):
 
 
 class KeyStrip(Section):
-    BLACK = {1, 3, 6, 8, 10}
+    """The 25 keys as palette swatches: black keys multi-colour palettes, white keys colour families.
+    The chosen palette's key is outlined; a key lights while it is played."""
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
         self.ground(p)
+        m = self.model
         fill(p, QtCore.QRectF(0, 0, self.width(), s(2)), "RULE_IN")
         pad = s(16)
+        chosen = m.setting("palette", "global")
+        name = chosen.text() if chosen is not None else "?"
         text(p, QtCore.QRectF(pad, s(6), self.width() - 2 * pad, s(14)),
-             "KEYS · UNMAPPED, LIGHT AS PLAYED", "DIM", font(10, 600, 0.16))
-        played = self.model.last_key[0] - 48 if self.model.last_key else None
+             f"KEYS · PALETTE {name.upper()} · BLACK MULTI-COLOUR, WHITE ONE COLOUR", "DIM", font(10, 600, 0.16))
+        played = m.last_key[0] - model_mod.KEYS_BASE_NOTE if m.last_key else None
+        current = int(chosen.value) if chosen is not None else -1
         gap = s(2)
         width = self.width() - 2 * pad
         cw = (width - 24 * gap) / 25
         y = s(24)
         for n in range(25):
             rect = QtCore.QRectF(pad + n * (cw + gap), y, cw, self.height() - y - s(8))
+            index = model_mod.palette_for_note(model_mod.KEYS_BASE_NOTE + n)
+            colors = m.palettes[index]["colors"] if index is not None and index < len(m.palettes) else []
+            black = n in model_mod.BLACK_OFFSETS
             if played == n:
                 fill(p, rect, "INK")
-            elif n % 12 in self.BLACK:
-                fill(p, rect, QtGui.QColor("#1B1918"))
-            elif n % 12 == 0:
-                fill(p, rect, QtGui.QColor("#3A3634"))
+            elif colors:
+                # Three bands down the key: the palette's start, middle and end.
+                band = rect.height() / 3
+                for k, c in enumerate((colors[0], colors[len(colors) // 2], colors[-1])):
+                    fill(p, QtCore.QRectF(rect.x(), rect.y() + k * band, rect.width(), band + 0.5),
+                         QtGui.QColor(c))
+                if black:  # black keys sit lower-contrast, like the physical keys
+                    fill(p, QtCore.QRectF(rect.x(), rect.bottom() - s(4), rect.width(), s(4)),
+                         QtGui.QColor("#1B1918"))
             else:
-                fill(p, rect, QtGui.QColor("#262322"))
+                fill(p, rect, QtGui.QColor("#1B1918" if black else "#262322"))
+            if index == current:
+                p.setPen(QtGui.QPen(QtGui.QColor(COLOR["INK"]), s(2)))
+                p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+                p.drawRect(rect.adjusted(-s(1), -s(1), s(1), s(1)))
 
 
 class MessageLane(Section):
@@ -525,7 +542,7 @@ class PanelWindow(QtWidgets.QWidget):
         self.pulse = Pulse()
         self.pulse.setParent(self.status)
         self.caption_a = BankCaption(model, "A", "BANK A", self._bank_a_hint)
-        self.caption_b = BankCaption(model, "B", "BANK B", "TOGGLES · PRESETS · PAGE")
+        self.caption_b = BankCaption(model, "B", "BANK B", "TOGGLES · PRESETS · PAGE · TRIGGER")
         self.bank_a = PadGrid(model, "A", self._pad_label)
         self.bank_b = PadGrid(model, "B", self._pad_label)
         self.reserved = ReservedBlock(model)
@@ -650,6 +667,8 @@ class PanelWindow(QtWidgets.QWidget):
                 return None, None, "empty"
             on = setting.value >= 0.5
             return setting.name, "ON" if on else "OFF", "on" if on else "idle"
+        if slot == model_mod.NEXT_PAGE_PAD and m.b8_role() == "trigger":
+            return m.effect.trigger, "HOLD" if m.triggering else "TRIGGER", "on" if m.triggering else "idle"
         if slot in m.preset_pads():
             index = m.preset_pads().index(slot)
             name = m.preset_names[index] if index < len(m.preset_names) else None
@@ -667,6 +686,7 @@ class PanelWindow(QtWidgets.QWidget):
             self._dirty.add(self.lane)
         elif topic in ("knobs", "page", "effect", "presets"):
             self._dirty.update(self.knobs)
+            self._dirty.add(self.keys)          # the chosen palette is outlined on the keys
         if topic in ("pads", "effect", "page", "presets", "preview"):
             self._dirty.update((self.bank_a, self.bank_b, self.caption_a, self.lane))
         if topic in ("effect", "preview", "presets"):

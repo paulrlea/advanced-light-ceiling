@@ -66,11 +66,12 @@ def main():
     check("the change was sent", link.log[-1][1].startswith("set strobe_bpm"), link.log[-1][1])
 
     print("pads:")
+    second = model.effects[1].name
     press(window, QtCore.Qt.Key.Key_2, "2")
     check("'2' arms the second effect", model.armed_effect is not None
-          and model.preview_effect().name == "Bass ripple", model.preview_effect().name)
+          and model.preview_effect().name == second, model.preview_effect().name)
     press(window, QtCore.Qt.Key.Key_2, "2")
-    check("a second press commits it", model.effect.name == "Bass ripple", model.effect.name)
+    check("a second press commits it", model.effect.name == second, model.effect.name)
 
     window.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, QtCore.Qt.Key.Key_5,
                                          QtCore.Qt.KeyboardModifier.NoModifier, "5"))
@@ -79,7 +80,7 @@ def main():
                                            QtCore.Qt.KeyboardModifier.NoModifier, "5"))
     check("releasing stops it", not model.strobing)
 
-    model.select_effect(0)
+    model.select_effect(next(e.index for e in model.effects if e.name == "Spectrum bars"))  # has toggles
     toggle = model.toggle_pads()[0]
     was = toggle.value
     press(window, QtCore.Qt.Key.Key_Q, "q")

@@ -110,6 +110,7 @@ def main():
             log(f"link up: {link.status} — no state to read; resending the panel's own")
         model.sync_from_device(snapshot)
     link.on_reconnect = on_reconnect
+    link.on_report = model.apply_report
 
     app = QtWidgets.QApplication(sys.argv)
     midi = None
