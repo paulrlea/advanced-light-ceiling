@@ -736,7 +736,11 @@ class PanelWindow(QtWidgets.QWidget):
         key, model = event.key(), self.model
         step = 10 if event.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier else 1
 
-        if key == QtCore.Qt.Key.Key_Escape:
+        # On the Potato's console the panel owns the keyboard, so Ctrl+C arrives as a key rather
+        # than a signal. Treat it (and Ctrl+Q) as quit, not as the "c" boost key.
+        ctrl = event.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier
+        if key == QtCore.Qt.Key.Key_Escape or (ctrl and key in (QtCore.Qt.Key.Key_C,
+                                                                QtCore.Qt.Key.Key_Q)):
             self.close()
         elif key == QtCore.Qt.Key.Key_Left:
             model.select_knob(-1)

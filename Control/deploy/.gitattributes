@@ -1,0 +1,2 @@
+# These files run on Linux: a Windows checkout must not give them CRLF line endings.
+* text eol=lf

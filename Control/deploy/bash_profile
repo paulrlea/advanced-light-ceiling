@@ -1,0 +1,9 @@
+# ~/.bash_profile for the panel user (installed from Control/deploy/bash_profile).
+# Bash reads this instead of ~/.profile at login, so pull that in first.
+[ -f "$HOME/.profile" ] && . "$HOME/.profile"
+
+# On the console only (not over SSH): start the control panel. Quitting it with Esc or Ctrl+C
+# leaves you at this shell; a crash restarts it.
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$SSH_CONNECTION" ]; then
+    "$HOME/LightCeiling/Control/deploy/panel-kiosk.sh"
+fi

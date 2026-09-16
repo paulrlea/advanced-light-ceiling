@@ -113,6 +113,20 @@ def main():
     link.on_report = model.apply_report
 
     app = QtWidgets.QApplication(sys.argv)
+
+    # Ctrl+C and `kill` should end the panel cleanly. Qt's event loop runs in C++ and never gives
+    # Python a chance to act on a signal, so a timer wakes the interpreter a few times a second.
+    import signal
+
+    def request_quit(signum, _frame):
+        log(f"signal {signal.Signals(signum).name}: quitting")
+        app.quit()
+    signal.signal(signal.SIGINT, request_quit)
+    signal.signal(signal.SIGTERM, request_quit)
+    wake = QtCore.QTimer()
+    wake.timeout.connect(lambda: None)
+    wake.start(250)
+
     midi = None
     if not args.no_midi:
         midi = midi_in.MidiInput(model.apply, on_log=log)
