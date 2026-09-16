@@ -11,7 +11,9 @@ import threading
 import time
 
 SEND_HZ = 60
-RETRY_S = 2.0               # wait between reconnection attempts
+RETRY_S = 0.5               # between reconnection attempts. A ceiling that has just booted
+                            # stays dark until a panel answers it, so this sets how long a
+                            # room is dark after a reboot (PANEL_PLAN -> Keeping the two in step)
 # The socket read timeout gates the whole send loop, so it has to be short: at 1 s, a command
 # waited up to a second for the *reply* to the previous one before going out.
 READ_TIMEOUT_S = 0.005
@@ -158,16 +160,22 @@ class TeensyLink:
         from serial.tools import list_ports
         if port is None:
             ports = [p.device for p in list_ports.comports() if p.vid == TEENSY_VID]
-            if not ports:
-                raise OSError("no Teensy serial port found")
-            port = ports[0]
+            port = ports[0] if ports else None
         self.port_name = port
-        self.serial = serial.Serial(port, timeout=0.2)
-        self.serial.write(b"q")                 # quiet: no band stream while we talk
-        time.sleep(0.2)
-        self.serial.reset_input_buffer()
-        self.connected = True
-        self.status = f"teensy on {port}"
+        self.serial = None
+        self.connected = False
+        self.status = "no teensy - waiting"
+        try:                                    # the Teensy may still be booting; the thread retries
+            if port is None:
+                raise OSError("no Teensy serial port found")
+            self.serial = serial.Serial(port, timeout=0.2)
+            self.serial.write(b"q")             # quiet: no band stream while we talk
+            time.sleep(0.2)
+            self.serial.reset_input_buffer()
+            self.connected = True
+            self.status = f"teensy on {port}"
+        except OSError as e:
+            self.status = f"teensy: {e}"
         self.log = []
         self.replies = []
         self.sent = 0
@@ -179,7 +187,8 @@ class TeensyLink:
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="teensy-link")
         self._thread.start()
-        self.pull()                             # mirror the ceiling before touching anything
+        if self.connected:
+            self.pull()                         # mirror the ceiling before touching anything
 
     def set(self, name, value):
         self.outbox.set(name, value)
@@ -238,7 +247,8 @@ class TeensyLink:
         if self._stop.is_set():
             return False
         try:
-            self.serial.close()
+            if self.serial is not None:
+                self.serial.close()
         except OSError:
             pass
         ports = [q.device for q in list_ports.comports() if q.vid == TEENSY_VID]
@@ -266,7 +276,8 @@ class TeensyLink:
         self._stop.set()
         time.sleep(self._interval)
         try:
-            self.serial.close()
+            if self.serial is not None:
+                self.serial.close()
         except OSError:
             pass
 
@@ -283,10 +294,16 @@ class SimLink:
     def __init__(self, host="127.0.0.1", port=5051, send_hz=SEND_HZ):
         import socket
         self.address = (host, port)
-        self.socket = socket.create_connection(self.address, timeout=3)
-        self.socket.settimeout(READ_TIMEOUT_S)
-        self.connected = True
-        self.status = f"simulator at {host}:{port}"
+        self.socket = None
+        self.connected = False
+        self.status = f"simulator at {host}:{port} - connecting"
+        try:                                    # the simulator may not be up yet; the thread retries
+            self.socket = socket.create_connection(self.address, timeout=3)
+            self.socket.settimeout(READ_TIMEOUT_S)
+            self.connected = True
+            self.status = f"simulator at {host}:{port}"
+        except OSError:
+            pass
         self.replies = []
         self.sent = 0
         self._buffer = b""
@@ -298,7 +315,8 @@ class SimLink:
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="sim-link")
         self._thread.start()
-        self.pull()                             # mirror the simulator before touching anything
+        if self.connected:
+            self.pull()                         # mirror the simulator before touching anything
 
     def set(self, name, value):
         self.outbox.set(name, value)
@@ -357,7 +375,8 @@ class SimLink:
         self._buffer = b""
         self.outbox.take()
         try:
-            self.socket.close()
+            if self.socket is not None:
+                self.socket.close()
         except OSError:
             pass
 
@@ -386,7 +405,8 @@ class SimLink:
         self._stop.set()
         time.sleep(self._interval)
         try:
-            self.socket.close()
+            if self.socket is not None:
+                self.socket.close()
         except OSError:
             pass
 

@@ -84,9 +84,20 @@ def wait_for(predicate, timeout=25):
     return False
 
 
-def stop(proc):
-    proc.kill()
-    proc.communicate(timeout=30)
+def stop(proc, wait=False):
+    """Returns the simulator's output; `wait` lets it exit on its own so the output is complete."""
+    if not wait:
+        proc.kill()
+    return proc.communicate(timeout=60)[0]
+
+
+def dark_window(output):
+    """Seconds the ceiling stayed dark at boot, from its own report."""
+    line = next((l for l in output.splitlines() if l.startswith("boot: dark for")), "")
+    try:
+        return float(line.split("dark for")[1].split("s,")[0])
+    except (IndexError, ValueError):
+        return None
 
 
 def main():
@@ -139,8 +150,12 @@ def main():
     check("warns that the catalog is stale", wait_for(lambda: "stale" in model.message.lower(), 15),
           model.message)
 
+    print("\nhow long that restarted ceiling was dark, with a panel already running")
     link.close()
-    stop(sim)
+    dark = dark_window(stop(sim, wait=True))
+    check("dark for well under a second before the panel answered", dark is not None and dark < 1.0,
+          f"{dark:.2f}s" if dark is not None else "no boot line in the simulator's output")
+
     print(f"\n{'all checks passed' if not failures else str(len(failures)) + ' FAILED: ' + ', '.join(failures)}")
     return 1 if failures else 0
 

@@ -255,12 +255,25 @@ they live:
 - **`session`** changes on every device restart. Same session after a reconnect means the link
   merely blipped; a new one means the ceiling restarted, and the panel says so on screen.
 - **A ceiling that has just booted shows nothing until it has heard from a panel**, or until its
-  wait times out and it falls back to its own saved state. Reading state counts as hearing: any
-  command ends the wait. `hello` reports `waiting 1` until then, so the panel can say why the
-  ceiling is dark.
-  - **Simulator:** `--control-wait SECONDS` (default 5, 0 disables), only with `--control-port`.
-  - **Teensy:** same shape. Keep the wait short — it is the one window where the lights depend on
-    the panel, and the fallback must always fire.
+  wait times out and it falls back to its own saved state. Any command counts as hearing, reads
+  included. `hello` reports `waiting 1` until then, so the panel can say why the ceiling is dark.
+  - **Why wait at all:** only to avoid a visible jolt. A panel that is already running will push
+    its state within a moment of the ceiling appearing; showing the saved state first and being
+    corrected a beat later is the flicker this avoids. If no panel is there, nothing corrects
+    anything later — a fresh panel *adopts* the ceiling — so the wait must be short and must
+    always fall through.
+  - **How long:** one panel reconnect interval plus a round trip. The panel retries every
+    `RETRY_S` = 0.5 s, so the ceiling waits **1.5 s** (`BOOT_WAIT_S`), plus 1 s of grace if a panel
+    is connected but hasn't spoken yet. Measured: **0.45–0.50 s dark** when a panel was already
+    running, **1.5 s** with no panel at all. The dark window is therefore boot time plus at most
+    ~1.5 s.
+  - **Simulator:** `--control-wait SECONDS` (default 1.5, 0 disables), only with `--control-port`.
+    It prints `boot: dark for Xs, then ...` so the window can be measured.
+  - **Teensy:** same shape, counted from boot.
+- **Either side can start first.** `SimLink` and `TeensyLink` no longer require the device to exist
+  when the panel starts: they begin disconnected and keep retrying, so a Potato that boots before
+  the ceiling still connects. (Before, the panel fell back to a dry-run link until it was
+  restarted.)
 - **`catalog`** is `lc::catalogHash()`: every effect and parameter name, range, default and step.
   `Control/effect_catalog.json` stores the same fingerprint (written by `gen_catalog.py`, which
   reads it from the real library). If they differ, the panel's pads and knobs point at the wrong

@@ -42,6 +42,11 @@ SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopb
 
 ANALYZER_FPS = 86.2
 CONTROL_PROTOCOL = 1  # bumped when the control commands change shape (see control_server)
+# How long a just-booted ceiling stays dark waiting to hear from a panel. Long enough for a
+# panel that is already running to notice and answer (its link retries every RETRY_S = 0.5 s,
+# plus a hello/state round trip), and no longer: with nobody there, the show should start.
+BOOT_WAIT_S = 1.5
+BOOT_WAIT_GRACE_S = 1.0  # a panel is connected but hasn't spoken yet: give it a moment
 HISTORY_S = 10.0
 
 
@@ -129,6 +134,7 @@ class Simulator(QtWidgets.QMainWindow):
         # or until the wait times out and it falls back to its own state (PANEL_PLAN).
         self.control_wait = getattr(args, "control_wait", 0.0) if getattr(args, "control_port", 0) else 0.0
         self.waiting_for_panel = self.control_wait > 0
+        self.dark_for = None  # how long the boot wait actually lasted
         # Set when the control port opens. Both the boot wait and the uptime reported to the panel
         # count from here, not from process start: this program spends its first seconds building
         # the effect DLL, where a Teensy is ready as soon as it boots. The panel compares that
@@ -196,7 +202,9 @@ class Simulator(QtWidgets.QMainWindow):
 
     def _end_boot_wait(self, why):
         self.waiting_for_panel = False
-        self.statusBar().showMessage(f"boot wait over: {why}", 5000)
+        self.dark_for = time.perf_counter() - (self.ready_at or time.perf_counter())
+        self.statusBar().showMessage(f"boot wait over after {self.dark_for:.1f}s: {why}", 5000)
+        print(f"boot: dark for {self.dark_for:.2f}s, then {why}", flush=True)
 
     def _command_effect(self, which):
         names = [name for name, _ in self.effects]
@@ -882,10 +890,14 @@ class Simulator(QtWidgets.QMainWindow):
         rgb = self.engine.render(t, dt, left, right, ref, self.brightness.value() / 100)
         if self.waiting_for_panel:
             waited = now - (self.ready_at or now)
-            if waited > self.control_wait:
-                self._end_boot_wait(f"no panel within {self.control_wait:g}s; running its own state")
+            # A connected but silent panel is about to speak; lighting up now would only be
+            # undone a moment later, which is the jolt this wait exists to avoid.
+            connected = self.control is not None and self.control.clients > 0
+            limit = self.control_wait + (BOOT_WAIT_GRACE_S if connected else 0.0)
+            if waited > limit:
+                self._end_boot_wait(f"no panel answered within {limit:g}s; running its own state")
             else:
-                rgb = np.zeros_like(rgb)   # dark until a panel speaks up
+                rgb = np.zeros_like(rgb)   # dark until a panel answers
 
         lay = self.layout
         duty = rgb.sum(axis=1) / (3 * 255.0)
@@ -995,9 +1007,9 @@ def main():
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
                     help="accept control-panel commands on this TCP port (see sim/control_server.py)")
-    ap.add_argument("--control-wait", type=float, default=5.0, metavar="SECONDS",
-                    help="with --control-port: stay dark after start until a panel sends anything, "
-                         "or this many seconds pass (0 disables). Models how the ceiling boots")
+    ap.add_argument("--control-wait", type=float, default=BOOT_WAIT_S, metavar="SECONDS",
+                    help="with --control-port: stay dark after start until a panel answers, or this "
+                         "many seconds pass (0 disables). Models how the ceiling boots")
     ap.add_argument("--control-host", default="127.0.0.1",
                     help="address to bind the control port to; 0.0.0.0 to accept the panel from "
                          "another machine on a trusted network (default: localhost)")

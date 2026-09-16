@@ -333,9 +333,11 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   and reloads it without restarting. Effect selection and parameter values carry over.
   Compile errors appear in the panel while the previous build keeps running.
   Each build gets a unique DLL name because Windows locks loaded DLLs; old ones are deleted.
-- **Boot behaviour with a control socket:** the simulator starts **dark for `--control-wait`
-  seconds** (default 5) until a panel says anything, then falls back to its own state — the same
-  shape the Teensy will use, so a ceiling never sits dark because the panel never came up.
+- **Boot behaviour with a control socket:** the simulator starts **dark until a panel answers**,
+  or `--control-wait` seconds pass (default 1.5), then runs its own state — the shape the Teensy
+  will use. The wait exists only so a panel that is already running can restore the show without a
+  visible jolt; with no panel, nothing corrects it later, so it falls through quickly. Measured:
+  0.45–0.50 s dark with a panel running, 1.5 s with none. It prints `boot: dark for Xs, then ...`.
 - **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`, and
   **Make default** writes `sim/layouts/default.json`, which the simulator and `effect_check.py`
   open when no `--layout` is given.
