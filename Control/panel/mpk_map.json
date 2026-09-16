@@ -1,0 +1,14 @@
+{
+  "_comment": "Matches Control/CurrentKeyboard.mpkmini3. See Control/MPK_MINI_3.md. Channels are 0-based (mido), so editor channel 1 = 0 and channel 10 = 9.",
+  "device_substring": "MPK mini 3",
+  "controls_channel": 0,
+  "pad_channel": 9,
+  "knob_ccs": [16, 17, 18, 19, 20, 21, 22, 23],
+  "knob_mode": "relative",
+  "pads": {
+    "A": [16, 17, 18, 19, 20, 21, 22, 23],
+    "B": [32, 33, 34, 35, 36, 37, 38, 39]
+  },
+  "joystick_ccs": { "left": 80, "right": 81, "up": 82, "down": 83 },
+  "joystick_deadzone": 32
+}

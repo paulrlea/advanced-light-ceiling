@@ -31,6 +31,9 @@ tools/
   spectrum.py   measurement tool (raw capture + numpy analysis, ADC_Check live plots)
   visualizer.py live bar display + keyboard tuning for the Visualizer sketch (pyqtgraph)
   requirements.txt
+Control/        control panel (Le Potato + MPK mini mk3), in planning
+  PANEL_PLAN.md   architecture, control mapping, screen layout, milestones
+  MPK_MINI_3.md   controller program, measured MIDI behaviour, restore steps
 captures/       CSVs written by `spectrum.py raw` (not tracked)
 recordings/     band recordings saved from the simulator (created on first recording)
 ```
@@ -422,8 +425,10 @@ python sim/simulator.py --duration 12 --screenshot shot.png  # automated check: 
 
 ## Next steps
 
-- **Control panel (separate session):** the plan is a Le Potato (Libre Computer AML-S905X-CC)
-  with keyboard and screen as a control front end over USB serial.
+- **Control panel:** a Le Potato (Libre Computer AML-S905X-CC) with a screen and an Akai MPK
+  mini mk3 (knobs, pads, joystick, keys) as a control front end over USB serial. Full plan in
+  [Control/PANEL_PLAN.md](Control/PANEL_PLAN.md), controller details in
+  [Control/MPK_MINI_3.md](Control/MPK_MINI_3.md).
   - **Recommended architecture:** effects and LED output stay on the Teensy, and the Potato only
     sends settings and effect selections. The lights then keep working if the Potato is down.
   - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and a self-describing

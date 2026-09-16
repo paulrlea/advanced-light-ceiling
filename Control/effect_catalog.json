@@ -1,0 +1,331 @@
+{
+  "generated_from": "effects/src/lc + README tuning table",
+  "effects": [
+    {
+      "index": 0,
+      "name": "Spectrum bars",
+      "description": "Frequency bands side by side; each bar grows from the centre line with its level.",
+      "params": [
+        {
+          "name": "bands_along_y",
+          "description": "0 = bands run left to right, 1 = front to back",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0,
+          "step": 1.0
+        },
+        {
+          "name": "mirror",
+          "description": "1 = bass in the middle, L on one side and R on the other; 0 = L+R, bass at one edge",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0,
+          "step": 1.0
+        },
+        {
+          "name": "hue_start",
+          "description": "Colour of the bass band (0-1 around the colour wheel)",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.6600000262260437,
+          "step": 0.0
+        },
+        {
+          "name": "hue_span",
+          "description": "How far the colour shifts from bass to treble",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.6600000262260437,
+          "step": 0.0
+        },
+        {
+          "name": "saturation",
+          "description": "0 = white bars, 1 = fully coloured",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.8999999761581421,
+          "step": 0.0
+        },
+        {
+          "name": "softness",
+          "description": "Width of the fade at the end of each bar",
+          "min": 0.0,
+          "max": 0.5,
+          "default": 0.15000000596046448,
+          "step": 0.0
+        },
+        {
+          "name": "floor",
+          "description": "Dim glow on unlit LEDs so the layout stays visible",
+          "min": 0.0,
+          "max": 0.30000001192092896,
+          "default": 0.019999999552965164,
+          "step": 0.0
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "name": "Bass ripple",
+      "description": "Bass hits send rings of light outward; mids set a dim background wash.",
+      "params": [
+        {
+          "name": "threshold",
+          "description": "How far bass must jump above its recent average to launch a ring",
+          "min": 0.019999999552965164,
+          "max": 1.0,
+          "default": 0.20000000298023224,
+          "step": 0.0
+        },
+        {
+          "name": "speed_cm_s",
+          "description": "How fast rings expand",
+          "min": 20.0,
+          "max": 600.0,
+          "default": 150.0,
+          "step": 0.0
+        },
+        {
+          "name": "width_cm",
+          "description": "Thickness of each ring",
+          "min": 2.0,
+          "max": 150.0,
+          "default": 25.0,
+          "step": 0.0
+        },
+        {
+          "name": "decay_s",
+          "description": "How long a ring stays bright",
+          "min": 0.10000000149011612,
+          "max": 5.0,
+          "default": 1.2000000476837158,
+          "step": 0.0
+        },
+        {
+          "name": "hue_step",
+          "description": "Colour change between consecutive rings",
+          "min": 0.0,
+          "max": 0.5,
+          "default": 0.11999999731779099,
+          "step": 0.0
+        },
+        {
+          "name": "background",
+          "description": "Brightness of the mid-band colour wash",
+          "min": 0.0,
+          "max": 0.5,
+          "default": 0.05000000074505806,
+          "step": 0.0
+        },
+        {
+          "name": "random_origin",
+          "description": "0 = rings start at the centre, 1 = at random spots",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0,
+          "step": 1.0
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "name": "Pulse",
+      "description": "Whole ceiling breathes with loudness and flashes on hits; colour follows bass vs treble.",
+      "params": [
+        {
+          "name": "base",
+          "description": "Brightness that follows overall loudness",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5,
+          "step": 0.0
+        },
+        {
+          "name": "flash",
+          "description": "Extra brightness added on each hit",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5,
+          "step": 0.0
+        },
+        {
+          "name": "flash_decay_s",
+          "description": "How quickly a flash fades",
+          "min": 0.019999999552965164,
+          "max": 2.0,
+          "default": 0.25,
+          "step": 0.0
+        },
+        {
+          "name": "hue",
+          "description": "Base colour (0-1 around the colour wheel)",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.07999999821186066,
+          "step": 0.0
+        },
+        {
+          "name": "hue_swing",
+          "description": "How far colour shifts toward blue when treble outweighs bass",
+          "min": 0.0,
+          "max": 0.5,
+          "default": 0.25,
+          "step": 0.0
+        },
+        {
+          "name": "edge_fade",
+          "description": "0 = even across the ceiling, 1 = dark at the edges",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.4000000059604645,
+          "step": 0.0
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "name": "Wiring test",
+      "description": "Comet follows LED index order, coloured per output; strip starts green, ends red.",
+      "params": [
+        {
+          "name": "speed_leds_s",
+          "description": "How many LEDs per second the comet moves",
+          "min": 5.0,
+          "max": 600.0,
+          "default": 60.0,
+          "step": 0.0
+        },
+        {
+          "name": "tail_leds",
+          "description": "Comet length in LEDs",
+          "min": 1.0,
+          "max": 150.0,
+          "default": 20.0,
+          "step": 1.0
+        },
+        {
+          "name": "show_ends",
+          "description": "1 = mark each strip's first LED green and last LED red",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0,
+          "step": 1.0
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "name": "Sparkle",
+      "description": "Random twinkles across the ceiling; treble and hits spawn more, each fades out.",
+      "params": [
+        {
+          "name": "rate_per_s",
+          "description": "Sparkles per second when the treble is at full level",
+          "min": 0.0,
+          "max": 200.0,
+          "default": 40.0,
+          "step": 0.0
+        },
+        {
+          "name": "burst",
+          "description": "Extra sparkles thrown in on each hit",
+          "min": 0.0,
+          "max": 40.0,
+          "default": 10.0,
+          "step": 1.0
+        },
+        {
+          "name": "fade_s",
+          "description": "How long each sparkle takes to fade out",
+          "min": 0.05000000074505806,
+          "max": 3.0,
+          "default": 0.4000000059604645,
+          "step": 0.0
+        },
+        {
+          "name": "size_cm",
+          "description": "Radius of each sparkle",
+          "min": 1.0,
+          "max": 40.0,
+          "default": 6.0,
+          "step": 0.0
+        },
+        {
+          "name": "hue",
+          "description": "Sparkle colour (0-1 around the colour wheel); each one varies slightly",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.6000000238418579,
+          "step": 0.0
+        }
+      ]
+    }
+  ],
+  "sound_params": [
+    {
+      "name": "range",
+      "description": "Loudness span from dark to full",
+      "min": 6,
+      "max": 80,
+      "default": 30,
+      "step": 1,
+      "unit": "dB"
+    },
+    {
+      "name": "gamma",
+      "description": "Contrast curve (1 = linear in dB)",
+      "min": 0.25,
+      "max": 6,
+      "default": 1.5,
+      "step": 0.05,
+      "unit": ""
+    },
+    {
+      "name": "attack",
+      "description": "How fast bars rise",
+      "min": 1,
+      "max": 500,
+      "default": 10,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "name": "release",
+      "description": "How fast bars fall",
+      "min": 12,
+      "max": 2000,
+      "default": 120,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "name": "norm",
+      "description": "Even out bands (tame constant bass, lift quiet bands)",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "step": 1,
+      "unit": ""
+    },
+    {
+      "name": "normtime",
+      "description": "Averaging window for norm",
+      "min": 0.5,
+      "max": 60,
+      "default": 4,
+      "step": 0.5,
+      "unit": "s"
+    }
+  ],
+  "global_params": [
+    {
+      "name": "brightness",
+      "description": "Master brightness of the ceiling",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "step": 0.01,
+      "unit": ""
+    }
+  ]
+}

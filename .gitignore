@@ -10,3 +10,6 @@ build/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Panel presets saved from the control panel (machine-specific)
+Control/presets/
