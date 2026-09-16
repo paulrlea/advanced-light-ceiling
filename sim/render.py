@@ -66,6 +66,11 @@ def spot_kernel(res, diffuser, depth_cm, blur_cm):
 
 
 class SurfaceRenderer:
+    """Draws the ceiling image. With `native` set to a native.Engine the per-pixel work runs in the
+    DLL (~10x faster); without one it falls back to numpy."""
+
+    native = None
+
     def configure(self, xy_cm, pitch_cm, spacing_cm, diffuser, depth_cm, blur_cm):
         res = float(np.clip(depth_cm / 6.0, 0.5, 2.0)) if diffuser else 0.7
         kernel, half = spot_kernel(res, diffuser, depth_cm, blur_cm)
@@ -86,8 +91,8 @@ class SurfaceRenderer:
         if self.splat:
             # Draw each LED's spot directly; the margin keeps every offset inside the image.
             offsets = (ky - half) * width + (kx - half)
-            self.splat_index = (flat[:, None] + offsets[None, :]).ravel()
-            self.splat_weight = kernel[ky, kx]
+            self.splat_index = np.ascontiguousarray((flat[:, None] + offsets[None, :]).ravel(), np.int32)
+            self.splat_weight = np.ascontiguousarray(kernel[ky, kx], np.float32)
         else:
             # Bilinear placement: coarse grids (deep diffusers) would otherwise snap LEDs to
             # uneven pixel spacing and add false ripple.
@@ -106,21 +111,28 @@ class SurfaceRenderer:
         area_per_led = pitch_cm * (spacing_cm if spacing_cm > 0 else pitch_cm)
         self.norm = res * res / area_per_led
         self._light = np.empty((height, width, 3), np.float32)
+        self._image = np.empty((height, width, 3), np.uint8)
 
     def render(self, rgb, exposure):
-        """rgb: (n, 3) uint8 LED values -> (H, W, 3) uint8 sRGB image."""
+        """rgb: (n, 3) LED values 0-255, uint8 or a float average of LED frames -> (H, W, 3) uint8 sRGB image."""
         h, w = self.shape
-        lin = rgb.astype(np.float32) / 255.0
         light = self._light
-        for c in range(3):
+        if self.native is not None:
             if self.splat:
+                self.native.surface_splat(np.ascontiguousarray(rgb, np.float32), self.splat_index,
+                                          self.splat_weight, light)
+            else:
+                self._fft_light(np.asarray(rgb, np.float32) / 255.0)
+                light *= 255.0
+            self.native.surface_tone(light, exposure / self.norm / 255.0, _SRGB_LUT, self._image)
+            return self._image
+        lin = np.asarray(rgb, np.float32) / 255.0
+        if self.splat:
+            for c in range(3):
                 weights = (lin[:, c, None] * self.splat_weight).ravel()
                 light[:, :, c] = np.bincount(self.splat_index, weights=weights, minlength=h * w).reshape(h, w)
-            else:
-                weights = np.tile(lin[:, c], 4) * self.bilinear_weight
-                emit = np.bincount(self.bilinear_index, weights=weights, minlength=h * w).reshape(h, w)
-                emit = emit.astype(np.float32)
-                light[:, :, c] = np.fft.irfft2(np.fft.rfft2(emit) * self.khat, s=(h, w))
+        else:
+            self._fft_light(lin)
         light *= exposure / self.norm
         np.maximum(light, 0, out=light)
         peak = light.max(axis=2, keepdims=True)
@@ -128,3 +140,13 @@ class SurfaceRenderer:
         light /= peak  # clip overexposed pixels without shifting their hue
         light *= LUT_SIZE - 1
         return _SRGB_LUT.take(light.astype(np.uint16))
+
+    def _fft_light(self, lin):
+        """Deep diffusers: bilinear placement then FFT convolution with the spot, into self._light."""
+        h, w = self.shape
+        light = self._light
+        for c in range(3):
+            weights = np.tile(lin[:, c], 4) * self.bilinear_weight
+            emit = np.bincount(self.bilinear_index, weights=weights, minlength=h * w).reshape(h, w)
+            emit = emit.astype(np.float32)
+            light[:, :, c] = np.fft.irfft2(np.fft.rfft2(emit) * self.khat, s=(h, w))

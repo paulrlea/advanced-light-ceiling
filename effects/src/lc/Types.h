@@ -45,8 +45,12 @@ struct AudioFrame {
 
 struct RenderContext {
   double timeS = 0;  // seconds since start
-  float dtS = 0;     // seconds since the previous frame
+  float dtS = 0;     // seconds since the previous LED frame
   uint32_t frame = 0;
+  // Audio runs on its own clock (~86 frames/s from the Visualizer); LED frames usually come
+  // faster. Between audio frames the effect sees the same bands and features again.
+  bool audioFresh = false;  // a new audio frame arrived since the previous LED frame
+  float audioAgeS = 0;      // seconds since the latest audio frame arrived
 };
 
 // A tunable effect parameter. Self-describing so UIs can build controls automatically.

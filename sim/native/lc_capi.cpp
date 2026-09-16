@@ -30,7 +30,7 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 4; }
+LC_API int lc_api_version(void) { return 5; }
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
@@ -100,9 +100,8 @@ LC_API float lc_set_param(int i, float value) {
   return effect->param(static_cast<uint8_t>(i)).value;
 }
 
-// Renders one frame into out_rgb (3 bytes per LED). Returns the LED count.
-LC_API int lc_render(double time_s, float dt_s, const float* left, const float* right, int num_bands,
-                     float agc_ref_db, float brightness, unsigned char* out_rgb) {
+// One audio analysis frame (lc::Show::pushAudio); dt_s is the time since the previous audio frame.
+LC_API void lc_push_audio(float dt_s, const float* left, const float* right, int num_bands, float agc_ref_db) {
   if (num_bands > lc::kMaxBands) num_bands = lc::kMaxBands;
   if (num_bands < 0) num_bands = 0;
   audio.numBands = static_cast<uint8_t>(num_bands);
@@ -111,8 +110,20 @@ LC_API int lc_render(double time_s, float dt_s, const float* left, const float* 
     audio.right[b] = right[b];
   }
   audio.agcRefDb = agc_ref_db;
-  show.render(audio, time_s, dt_s, brightness, out_rgb);
+  show.pushAudio(audio, dt_s);
+}
+
+// One LED frame from the latest audio into out_rgb (3 bytes per LED). Returns the LED count.
+LC_API int lc_render_frame(double time_s, float dt_s, float brightness, unsigned char* out_rgb) {
+  show.render(time_s, dt_s, brightness, out_rgb);
   return static_cast<int>(show.layout().size());
+}
+
+// Lock-step: one audio frame and one LED frame together. Returns the LED count.
+LC_API int lc_render(double time_s, float dt_s, const float* left, const float* right, int num_bands,
+                     float agc_ref_db, float brightness, unsigned char* out_rgb) {
+  lc_push_audio(dt_s, left, right, num_bands, agc_ref_db);
+  return lc_render_frame(time_s, dt_s, brightness, out_rgb);
 }
 
 // Manual strobe overlay (see lc::Show). Rate is clamped to Show's safety limits.

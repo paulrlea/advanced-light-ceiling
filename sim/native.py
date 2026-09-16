@@ -17,9 +17,10 @@ SIM_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = SIM_DIR.parent
 EFFECTS_SRC = ROOT / "effects" / "src"
 CAPI = SIM_DIR / "native" / "lc_capi.cpp"
+SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 4
+API_VERSION = 5
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
@@ -40,7 +41,7 @@ def find_gpp():
 
 
 def watched_files():
-    return [CAPI, *EFFECTS_SRC.rglob("*.cpp"), *EFFECTS_SRC.rglob("*.h")]
+    return [CAPI, SURFACE, *EFFECTS_SRC.rglob("*.cpp"), *EFFECTS_SRC.rglob("*.h")]
 
 
 def newest_source_mtime():
@@ -54,7 +55,7 @@ def build():
         raise BuildError("g++ not found. Install WinLibs: winget install BrechtSanders.WinLibs.POSIX.UCRT")
     BUILD_DIR.mkdir(exist_ok=True)
     out = BUILD_DIR / f"lc_effects_{time.time_ns()}.dll"
-    sources = [CAPI, *sorted(EFFECTS_SRC.rglob("*.cpp"))]
+    sources = [CAPI, SURFACE, *sorted(EFFECTS_SRC.rglob("*.cpp"))]
     cmd = [gpp, "-std=c++17", "-O2", "-Wall", "-Wextra", "-shared", "-static",
            "-I", str(EFFECTS_SRC), *map(str, sources), "-o", str(out)]
     env = dict(os.environ)
@@ -108,6 +109,9 @@ class Engine:
         lib.lc_set_param.restype = f
         lib.lc_render.argtypes = [ctypes.c_double, f, p(f), p(f), i, f, f, p(ctypes.c_ubyte)]
         lib.lc_render.restype = i
+        lib.lc_push_audio.argtypes = [f, p(f), p(f), i, f]
+        lib.lc_render_frame.argtypes = [ctypes.c_double, f, f, p(ctypes.c_ubyte)]
+        lib.lc_render_frame.restype = i
         lib.lc_features.argtypes = [p(f), i]
         lib.lc_features.restype = i
         lib.lc_set_strobe.argtypes = [i]
@@ -116,6 +120,8 @@ class Engine:
         lib.lc_strobe.argtypes = [p(f), i]
         lib.lc_strobe.restype = i
         lib.lc_catalog_hash.restype = ctypes.c_uint
+        lib.lc_surface_splat.argtypes = [p(f), i, p(i), p(f), i, i, p(f)]
+        lib.lc_surface_tone.argtypes = [p(f), i, f, p(ctypes.c_ubyte), i, p(ctypes.c_ubyte)]
         if lib.lc_api_version() != API_VERSION:
             raise BuildError(f"DLL API version {lib.lc_api_version()} != {API_VERSION}")
         self.led_count = 0
@@ -173,8 +179,19 @@ class Engine:
     def set_param(self, index, value):
         return self._lib.lc_set_param(index, float(value))
 
+    def push_audio(self, dt_s, left, right, agc_ref_db):
+        """One audio analysis frame; dt_s is the time since the previous audio frame."""
+        left = np.ascontiguousarray(left, np.float32)
+        right = np.ascontiguousarray(right, np.float32)
+        self._lib.lc_push_audio(dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left), agc_ref_db)
+
+    def render_frame(self, time_s, dt_s, brightness):
+        """One LED frame from the latest audio. Returns (led_count, 3) uint8, reused by the next call."""
+        self._lib.lc_render_frame(time_s, dt_s, brightness, _ptr(self._out, ctypes.c_ubyte))
+        return self._out.reshape(-1, 3)
+
     def render(self, time_s, dt_s, left, right, agc_ref_db, brightness):
-        """Returns (led_count, 3) uint8 LED values."""
+        """Lock-step: one audio frame and one LED frame. Returns (led_count, 3) uint8 LED values."""
         left = np.ascontiguousarray(left, np.float32)
         right = np.ascontiguousarray(right, np.float32)
         self._lib.lc_render(time_s, dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left),
@@ -198,6 +215,18 @@ class Engine:
         self._lib.lc_strobe(_ptr(self._strobe, ctypes.c_float), len(self._strobe))
         on, bpm, flashing, lo, hi = self._strobe.tolist()
         return dict(on=on >= 0.5, bpm=bpm, flashing=flashing >= 0.5, min_bpm=lo, max_bpm=hi)
+
+    def surface_splat(self, rgb, index, weight, light):
+        """render.py's diffuser splat: rgb (n, 3) float32 0-255 -> light (h, w, 3) float32."""
+        k = len(weight)
+        self._lib.lc_surface_splat(_ptr(rgb, ctypes.c_float), len(rgb), _ptr(index, ctypes.c_int),
+                                   _ptr(weight, ctypes.c_float), k, light.shape[0] * light.shape[1],
+                                   _ptr(light, ctypes.c_float))
+
+    def surface_tone(self, light, scale, lut, out):
+        """render.py's tone mapping: light (h, w, 3) float32 * scale -> out (h, w, 3) uint8 sRGB."""
+        self._lib.lc_surface_tone(_ptr(light, ctypes.c_float), light.shape[0] * light.shape[1], scale,
+                                  _ptr(lut, ctypes.c_ubyte), len(lut), _ptr(out, ctypes.c_ubyte))
 
     def features(self):
         """Audio features from the last render, as a dict (see lc::AudioFeatures)."""

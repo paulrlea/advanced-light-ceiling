@@ -20,7 +20,7 @@ Run all commands from the repo root. On this PC, use the full Python path from `
    python sim/effect_check.py Sparkle
    ```
    It renders silence, 8 s of synthetic music, the fade after the music stops, and the music at
-   30/60/86 frames/s. It reports brightness, LEDs above 10%, power, onsets and render time, with
+   55/86/250 LED frames/s (audio always at 86/s). It reports brightness, LEDs above 10%, power, onsets and render time, with
    PASS/WARN checks. Compile errors print here. Use `--set name=value` to try parameter values and
    `--layout` to try other rooms.
 4. **Look at it:**
@@ -70,7 +70,7 @@ class Sparkle : public Effect {
   const char* description() const override;         // one plain-language sentence
   void begin(const Layout& layout) override;        // optional: reset state, precompute per-LED data
   void render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
-              const RenderContext& ctx, Rgb* out) override;   // called every frame
+              const RenderContext& ctx, Rgb* out) override;   // called every LED frame
  private:
   enum { kSpeed, kDensity, kCount };               // parameter indices
   Param params_[kCount];
@@ -127,8 +127,8 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 | `level` | 0–1 | overall loudness (mean of all bands) |
 | `bass`, `mid`, `treble` | 0–1 | energy below 250 Hz, 250 Hz–4 kHz, above 4 kHz |
 | `bassRise`, `midRise`, `trebleRise` | about −1…1 | how far each range is above its ~0.4 s average: "getting louder right now" |
-| `flux[b]`, `totalFlux` | 0–1 | how much each band (and all bands on average) jumped since the last frame |
-| `onset`, `onsetStrength` | bool, 0–1 | a sudden jump in `totalFlux` (drum hits, note attacks); true for one frame |
+| `flux[b]`, `totalFlux` | 0–1 | how much each band (and all bands on average) jumped since the previous audio frame |
+| `onset`, `onsetStrength` | bool, 0–1 | a sudden jump in `totalFlux` (drum hits, note attacks); true for exactly one LED frame |
 | `bassHit` | bool | `bassRise` crossed 0.1 (kicks), at most every 0.12 s |
 | `secondsSinceOnset`, `secondsSinceBassHit` | seconds | for decays and "time since the beat" animations |
 
@@ -136,10 +136,12 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
   `features.bassRise > p(kThreshold)`, as Bass ripple does.
 - **Checking the values:** the simulator's "Audio features" panel shows them live, and
   `effect_check.py` reports onsets and bass hits per second.
-- **Onsets need ~60+ frames/s:** detection compares consecutive frames, so short sounds fall
-  between frames at low rates. On the synthetic track: 4.0 onsets/s at 86 frames/s (the Teensy),
-  3.8 at 60, 2.1 at 30. Bass hits were steady at 2.0/s. The simulator usually runs 55–75 frames/s,
-  so onset-driven effects can look slightly calmer there than on the ceiling.
+- **Detection runs on the audio clock:** onsets and bass hits are found on every audio frame, and
+  each one is delivered on exactly one LED frame, however fast or slow the LEDs run. On the
+  synthetic track it is 4.0 onsets/s and 2.0 bass hits/s at 55, 86 and 250 LED frames/s alike.
+- **Your own thresholds on held values** (like `bassRise > threshold`) see each audio frame at least
+  once whenever the LEDs run at 86/s or faster. Below that, a spike lasting one or two audio
+  frames can fall between LED frames; if that matters, prefer `bassHit`/`onset`, which are never missed.
 
 ## Things that run around your effect
 
@@ -162,10 +164,17 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
   own `norm` setting, which works in the power domain before the display mapping.
 
 ## Time: `RenderContext`
-- **`ctx.timeS`:** seconds since start. `ctx.dtS` is the time since the last frame.
+- **`ctx.timeS`:** seconds since start. `ctx.dtS` is the time since the last LED frame.
+- **Two clocks:** audio arrives at 86 frames/s (the Visualizer's analysis rate); LED frames run
+  independently, as fast as the data outputs allow (about 250/s with 5 outputs for 600 LEDs; the
+  simulator's default matches the layout). Between audio frames `render()` is called again with
+  the same `audio` and `features`, so smooth motion keeps going while the sound catches up.
+  `ctx.audioFresh` is true on the first LED frame after a new audio frame, and `ctx.audioAgeS` is
+  how long ago that audio frame arrived.
 - **Frame rate varies:** always scale motion and decay by `dtS` (e.g.
-  `value *= std::exp(-ctx.dtS / decaySeconds)`). The Teensy runs at about 86 frames/s; the
-  simulator at whatever the PC manages, often 55–70.
+  `value *= std::exp(-ctx.dtS / decaySeconds)`), never per call.
+- **Differences of the bands** (`audio.left[b]` minus what you saw last time) are zero on the
+  repeated LED frames. Use `features.flux`, or only update such state when `ctx.audioFresh`.
 
 ## Parameters
 ```cpp
@@ -239,7 +248,7 @@ physical control the operator gets:
 - [ ] **`python sim/effect_check.py <name>`** on both example layouts:
   - **Silence and after music:** "dark in silence" and "dark within 3 s after music" pass, or the
     warning is intentional (e.g. a floor glow).
-  - **Frame rate:** brightness is similar at 30/60/86 frames/s.
+  - **Frame rate:** brightness, onsets and bass hits are similar at 55/86/250 LED frames/s.
   - **Render time:** stays in the tens of µs on this PC.
 - [ ] **Silence, visually:** `--source silence` goes dark or settles calmly, without flicker.
 - [ ] **Real music** (`--source pc`, or `--source teensy`): lively with both loud, bass-heavy music

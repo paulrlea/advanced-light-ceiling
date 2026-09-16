@@ -1,9 +1,13 @@
 """Band-level sources for the simulator: synthetic music, silence, the live Teensy, PC audio, or a recording.
 
-Every source returns (left, right, agc_ref_db) with 32 float32 bands in 0-1, the same
-values the Visualizer sketch sends in its BND1 frames.
+Audio runs on its own clock, like on the ceiling. `new_frames(t)` returns every analysis frame
+produced since the previous call, as (left, right, agc_ref_db, dt_s) with 32 float32 bands in
+0-1 (the values the Visualizer sketch sends in its BND1 frames); the simulator pushes each one
+into lc::Show and renders LED frames at their own rate. `frame(t)` on the time-based sources
+returns the frame at time t, for tools that render lock-step.
 """
 
+import collections
 import pathlib
 import sys
 import threading
@@ -17,9 +21,38 @@ sys.path.insert(0, str(ROOT / "tools"))
 from spectrum import find_port, open_quiet, read_exact  # noqa: E402
 
 NUM_BANDS = 32
+AUDIO_DT = 512 / (24_000_000 / 544)  # Visualizer HOP / sample rate: 11.6 ms, 86.2 frames/s
+MAX_BACKLOG = 8  # after a stall (window drag, DLL build), keep only the latest frames
 
 
-class SyntheticSource:
+class _ClockedSource:
+    """A source defined as a function of time, sampled on the Visualizer's audio frame grid."""
+
+    _next = None
+
+    def new_frames(self, t):
+        k_now = int(t // AUDIO_DT)
+        if self._next is None or k_now - self._next >= MAX_BACKLOG:
+            self._next = max(k_now - MAX_BACKLOG + 1, 0) if self._next is not None else k_now
+        frames = [(*self.frame(k * AUDIO_DT), AUDIO_DT) for k in range(self._next, k_now + 1)]
+        self._next = k_now + 1
+        return frames
+
+
+class _QueuedSource:
+    """A source whose frames arrive on another thread; they queue here until the simulator asks."""
+
+    def _init_queue(self):
+        self._queue = collections.deque(maxlen=MAX_BACKLOG)
+
+    def new_frames(self, t):
+        frames = []
+        while self._queue:
+            frames.append(self._queue.popleft())
+        return frames
+
+
+class SyntheticSource(_ClockedSource):
     """A 120 BPM groove: kick on every beat, snare on 2 and 4, eighth-note hats panning L/R, slow pad."""
 
     name = "Synthetic demo"
@@ -51,7 +84,7 @@ class SyntheticSource:
         pass
 
 
-class SilenceSource:
+class SilenceSource(_ClockedSource):
     """All bands at zero: what the Teensy and PC sources send when nothing is playing."""
 
     name = "Silence"
@@ -64,7 +97,7 @@ class SilenceSource:
         pass
 
 
-class TeensySource:
+class TeensySource(_QueuedSource):
     """Live BND1 frames from the Visualizer sketch; optionally records them."""
 
     name = "Teensy (live)"
@@ -73,6 +106,7 @@ class TeensySource:
         self._serial = open_quiet(port or find_port())
         self._serial.write(b"b")
         self._latest = (np.zeros(NUM_BANDS, np.float32), np.zeros(NUM_BANDS, np.float32), -40.0)
+        self._init_queue()
         self._recording = None
         self._stop = threading.Event()
         threading.Thread(target=self._reader, daemon=True).start()
@@ -91,6 +125,7 @@ class TeensySource:
                 data = np.frombuffer(read_exact(self._serial, 2 * n), np.uint8).astype(np.float32) / 255.0
                 ref = float(ref - 256 if ref > 127 else ref)
                 self._latest = (data[:n], data[n:], ref)
+                self._queue.append((*self._latest, AUDIO_DT))
                 if self._recording is not None:
                     self._recording.append((time.perf_counter(), data[:n].copy(), data[n:].copy(), ref))
             except (TimeoutError, serial.SerialException):
@@ -121,7 +156,7 @@ class TeensySource:
             pass
 
 
-class PcAudioSource:
+class PcAudioSource(_QueuedSource):
     """The PC's own audio output (WASAPI loopback of the default output device), run through
     dsp.BandProcessor: a reference for what the Teensy should see, not ground truth."""
 
@@ -142,6 +177,7 @@ class PcAudioSource:
             self._buffer = np.zeros((2, self.processor.n), np.float32)
             self._pending = np.zeros((2, 0), np.float32)
             self._latest = (np.zeros(NUM_BANDS, np.float32), np.zeros(NUM_BANDS, np.float32), -40.0)
+            self._init_queue()
             self._last_audio = time.perf_counter()
             self._stream = self._pa.open(format=pyaudio.paFloat32, channels=self.channels, rate=rate, input=True,
                                          input_device_index=device["index"], frames_per_buffer=self.processor.hop,
@@ -177,8 +213,9 @@ class PcAudioSource:
             self._pending = self._pending[:, hop:]
             bands, ref = self.processor.process(self._buffer)
             self._latest = (bands[0].copy(), bands[1].copy(), float(ref))
+            self._queue.append((*self._latest, self.processor.dt))
 
-    def frame(self, t):
+    def new_frames(self, t):
         # WASAPI loopback delivers nothing while no app is playing; feed silence so bars decay.
         with self._lock:
             idle = time.perf_counter() - self._last_audio
@@ -186,7 +223,7 @@ class PcAudioSource:
                 hops = min(int(idle / self.processor.dt), 20)
                 self._consume(np.zeros((2, hops * self.processor.hop), np.float32))
                 self._last_audio = time.perf_counter()
-            return self._latest
+            return super().new_frames(t)
 
     def close(self):
         try:
@@ -196,7 +233,7 @@ class PcAudioSource:
             self._pa.terminate()
 
 
-class RecordingSource:
+class RecordingSource(_ClockedSource):
     """Replays a recording saved by TeensySource, looping."""
 
     def __init__(self, path):

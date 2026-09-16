@@ -43,6 +43,9 @@ results, gotchas and open items. This file only covers how to operate in this en
     prints params, design numbers and compiler errors on exit; view the PNG to check it. Without
     `--duration` the window stays open on the user's screen. Use `--source silence` and
     `--set name=value` rather than editing code to test states.
+- **Two clocks:** audio frames (86/s) and LED frames (the layout's data limit, ~258/s by default)
+  run independently in `lc::Show` and the simulator. Sources return `new_frames(t)`; the stats line
+  shows `LEDs / audio / screen` rates. `sim/native/surface.cpp` draws the image and is sim-only.
 - **Build failures:**
   - **Silent g++ exit** (no output, exit 127 or `0xC0E90002`): either g++ can't find its DLLs
     (native.py adds its bin dir to PATH) or Smart App Control was re-enabled. Check

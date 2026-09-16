@@ -22,9 +22,22 @@ class Show {
   uint8_t effectIndex() const { return effectIndex_; }
   Effect* effect();
 
-  // Renders one frame into bytes (3 per LED, RGB order).
-  void render(const AudioFrame& audio, double timeS, float dtS, float brightness, uint8_t* bytes);
-  const AudioFeatures& features() const { return analyzer_.features(); }
+  // Two clocks. Audio frames and LED frames arrive independently:
+  //  - pushAudio() for every analysis frame (86/s from the Visualizer), with the audio frame's dt.
+  //    The analyzer runs here, so onset detection doesn't depend on the LED frame rate.
+  //  - render() for every LED frame, as fast as the data outputs allow. The effect gets the latest
+  //    audio; one-shot events (onset, bassHit) are delivered on exactly one LED frame, even if
+  //    several audio frames arrived in between (strongest onset wins) or none did.
+  void pushAudio(const AudioFrame& audio, float dtS);
+  // Renders one LED frame into bytes (3 per LED, RGB order).
+  void render(double timeS, float dtS, float brightness, uint8_t* bytes);
+  // Lock-step: one audio frame per LED frame (the old single-clock behaviour).
+  void render(const AudioFrame& audio, double timeS, float dtS, float brightness, uint8_t* bytes) {
+    pushAudio(audio, dtS);
+    render(timeS, dtS, brightness, bytes);
+  }
+  // The features the effect saw on the last render().
+  const AudioFeatures& features() const { return frameFeatures_; }
 
   // Manual strobe: an overlay on whatever effect is playing (control panel pad A5 / knob K1).
   // While on, the whole ceiling is pure black and white: white for kStrobeDuty of each beat and
@@ -51,6 +64,13 @@ class Show {
  private:
   Layout layout_;
   AudioAnalyzer analyzer_;
+  AudioFrame audio_;               // latest audio frame
+  AudioFeatures frameFeatures_;    // what the last render() passed to the effect
+  bool audioFresh_ = false;
+  float audioAgeS_ = 0;
+  bool pendingOnset_ = false;      // events from audio frames no render() has delivered yet
+  float pendingOnsetStrength_ = 0;
+  bool pendingBassHit_ = false;
   std::vector<Rgb> colors_;
   RenderContext ctx_;
   uint8_t effectIndex_ = 0;

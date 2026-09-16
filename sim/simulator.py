@@ -41,6 +41,11 @@ SOURCE_KEYS = ("synthetic", "silence", "teensy", "pc")
 SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopback)", "Open recording...")
 
 ANALYZER_FPS = 86.2
+# LED frames run on their own clock, as on the ceiling: by default as fast as the layout's slowest
+# data output can send them (layout.data_timing), capped here. The screen shows the average of the
+# LED frames since its last update, which is what an eye integrates.
+LED_FPS_CAP = 400.0
+LED_CATCHUP_S = 0.25  # after a stall, skip ahead rather than rendering a burst of old frames
 CONTROL_PROTOCOL = 1  # bumped when the control commands change shape (see control_server)
 # How long a just-booted ceiling stays dark waiting to hear from a panel. Long enough for a
 # panel that is already running to notice and answer (its link retries every RETRY_S = 0.5 s,
@@ -121,9 +126,15 @@ class Simulator(QtWidgets.QMainWindow):
         self.source = sources.SyntheticSource()
         self.history = collections.deque()
         self.t0 = self.last_tick = time.perf_counter()
-        self.frames = 0
+        self.frames = 0          # screen updates
         self.fps = 0.0
-        self.fps_mark = (self.t0, 0)
+        self.led_frames = self.audio_frames = 0
+        self.led_rate = self.audio_rate = 0.0
+        self.fps_mark = (self.t0, 0, 0, 0)
+        self.led_fps_arg = getattr(args, "led_fps", 0.0)
+        self.led_fps = self.led_fps_arg or ANALYZER_FPS  # auto: set from the layout in apply_layout
+        self.led_t = None
+        self.last_features = None
         self.build_result = None
         self.building = False
         self.onset_flash = self.bass_flash = 0.0
@@ -151,7 +162,8 @@ class Simulator(QtWidgets.QMainWindow):
 
         self.apply_timer = QtCore.QTimer(singleShot=True, interval=150)
         self.apply_timer.timeout.connect(self.apply_layout)
-        self.frame_timer = QtCore.QTimer(interval=10)
+        self.frame_timer = QtCore.QTimer(interval=8)  # screen updates; LED frames are stepped inside
+        self.frame_timer.setTimerType(QtCore.Qt.TimerType.PreciseTimer)
         self.frame_timer.timeout.connect(self.tick)
         self.frame_timer.start()
         self.watch_timer = QtCore.QTimer(interval=700)
@@ -609,6 +621,9 @@ class Simulator(QtWidgets.QMainWindow):
             self.statusBar().showMessage(str(e), 5000)
             return
         self.xy, self.strip_of, self.output_of = self.engine.led_info()
+        slowest = max(layouts.data_timing(np.bincount(self.output_of, minlength=lay["outputs"])),
+                      key=lambda row: row[1])
+        self.led_fps = self.led_fps_arg or min(slowest[2], LED_FPS_CAP)
         d = lay["diffuser"]
         self.renderer.configure(self.xy, layouts.pitch_cm(lay), lay["spacing_cm"], d["enabled"], d["depth_cm"],
                                 d["blur_cm"])
@@ -686,6 +701,7 @@ class Simulator(QtWidgets.QMainWindow):
             self._show_build_error(f"Could not load {path.name}: {e}")
             return
         old, self.engine = self.engine, engine
+        self.renderer.native = engine  # the image drawing lives in the same DLL
         names = [name for name, _ in engine.effects()]
         self.effects = engine.effects()
         self.effect_combo.blockSignals(True)
@@ -893,10 +909,35 @@ class Simulator(QtWidgets.QMainWindow):
         if not self.engine or not hasattr(self, "xy"):
             return
         now = time.perf_counter()
-        t, dt = now - self.t0, now - self.last_tick
-        self.last_tick = now
-        left, right, ref = self.source.frame(t)
-        rgb = self.engine.render(t, dt, left, right, ref, self.brightness.value() / 100)
+        t = now - self.t0
+        # Two clocks, as on the ceiling (lc::Show): every audio frame produced since the last tick...
+        for left, right, ref, audio_dt in self.source.new_frames(t):
+            self.engine.push_audio(audio_dt, left, right, ref)
+            self.audio_frames += 1
+        # ...then LED frames at the LED rate, independent of the audio and of this screen's rate.
+        led_dt = 1.0 / self.led_fps
+        if self.led_t is None or t - self.led_t > LED_CATCHUP_S:
+            self.led_t = t - led_dt
+        brightness = self.brightness.value() / 100
+        total, steps = None, 0
+        while self.led_t + led_dt <= t:
+            self.led_t += led_dt
+            frame = self.engine.render_frame(self.led_t, led_dt, brightness)
+            if total is None:
+                total = frame.astype(np.float32)
+            else:
+                total += frame
+            steps += 1
+            features = self.engine.features()
+            if features["onset"]:
+                self.onset_flash = now
+            if features["bass_hit"]:
+                self.bass_flash = now
+            self.last_features = features
+        if not steps:
+            return
+        self.led_frames += steps
+        rgb = total / steps  # the screen can't show every LED frame; show what the eye would average
         if self.waiting_for_panel:
             waited = now - (self.ready_at or now)
             # A connected but silent panel is about to speak; lighting up now would only be
@@ -920,18 +961,16 @@ class Simulator(QtWidgets.QMainWindow):
         self.image.setImage(img, autoLevels=False, levels=(0, 255))
         self.image.setRect(QtCore.QRectF(*self.renderer.rect))
 
-        features = self.engine.features()
-        if features["onset"]:
-            self.onset_flash = now
-        if features["bass_hit"]:
-            self.bass_flash = now
         if self.frames % 3 == 0:
-            self._update_features(features, now)
+            self._update_features(self.last_features, now)
 
         self.frames += 1
         if now - self.fps_mark[0] >= 0.5:
-            self.fps = (self.frames - self.fps_mark[1]) / (now - self.fps_mark[0])
-            self.fps_mark = (now, self.frames)
+            span = now - self.fps_mark[0]
+            self.fps = (self.frames - self.fps_mark[1]) / span
+            self.led_rate = (self.led_frames - self.fps_mark[2]) / span
+            self.audio_rate = (self.audio_frames - self.fps_mark[3]) / span
+            self.fps_mark = (now, self.frames, self.led_frames, self.audio_frames)
             self._update_stats(watts, line_amps)
 
     def _update_features(self, f, now):
@@ -986,7 +1025,8 @@ class Simulator(QtWidgets.QMainWindow):
             f"  {HISTORY_S:.0f} s  peak {hist[:, 0].max():.1f} W, {hist[:, 0].max() / volts:.2f} A; avg {hist[:, 0].mean():.1f} W",
             f"        busiest line peak {hist[:, 1].max():.2f} A",
             "",
-            f"Sim     {self.fps:.0f} frames/s",
+            f"Frames  LEDs {self.led_rate:.0f}/s{' (data limit)' if not self.led_fps_arg and self.led_fps < LED_FPS_CAP else ''}, "
+            f"audio {self.audio_rate:.0f}/s, screen {self.fps:.0f}/s",
             f"Source  {source}",
             f"Strobe  {'on at %.0f BPM' % self.strobe_bpm.value() if self.strobe_check.isChecked() else 'off'}",
         ]
@@ -1012,6 +1052,9 @@ def main():
     ap.add_argument("--effect", default=None, help="effect name to start with")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="set a parameter of the starting effect (repeatable)")
+    ap.add_argument("--led-fps", type=float, default=0.0, metavar="FPS",
+                    help="LED frame rate (default: as fast as the layout's data outputs allow, "
+                         f"up to {LED_FPS_CAP:.0f}); audio always runs at its own 86/s")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
@@ -1032,7 +1075,8 @@ def main():
         def finish():
             if args.screenshot:
                 window.grab().save(args.screenshot)
-            print(f"simulator: {window.fps:.0f} frames/s, effect '{window.effect_name}', "
+            print(f"simulator: LEDs {window.led_rate:.0f}/s, audio {window.audio_rate:.0f}/s, "
+                  f"screen {window.fps:.0f}/s, effect '{window.effect_name}', "
                   f"build: {window.build_status.text()}")
             if window.build_errors.isVisible():
                 print("compiler output:")

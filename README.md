@@ -261,8 +261,12 @@ build for the Teensy and for the simulator's DLL.
   3-30 Hz. The rate goes to 1000 BPM (16.7 Hz) by choice, for build-ups, which is inside that range;
   it is only ever a held control, and `kMaxStrobeBpm` is a one-line change. Above ~300 BPM a flash
   is shorter than a frame, so each beat is guaranteed one lit frame followed by a dark one.
-- **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer, and runs one
-  frame. The simulator's DLL uses it, and the Teensy LED firmware should too, so both run identical code.
+- **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer. The simulator's
+  DLL uses it, and the Teensy LED firmware should too, so both run identical code.
+- **Two clocks:** `Show::pushAudio()` takes each analysis frame (86/s) and runs the analyzer;
+  `Show::render()` draws an LED frame from the latest audio, as often as the data outputs allow.
+  One-shot events (onset, bass hit) are delivered on exactly one LED frame, so detection no longer
+  depends on the LED rate. `render(audio, ...)` still does both at once (lock-step) for tools.
 - **Output:** `toBytes()` quantizes to 8-bit LED values with master brightness.
 - **Adding an effect:** see [effects/EFFECTS_GUIDE.md](effects/EFFECTS_GUIDE.md). Copy the `Pulse`
   template and register it in `lc/Effects.cpp`.
@@ -289,7 +293,7 @@ effect's time per frame on the board (replaces the Visualizer until reflashed; n
 **Headless effect test:** `python sim/effect_check.py <effect name>` (`--list`, `--layout`,
 `--set name=value`). It builds the DLL and renders the effect without a window:
 - **Scenarios:** 3 s of silence, 8 s of synthetic music, the fade after the music stops, and the music
-  at 30/60/86 frames/s.
+  at 55/86/250 LED frames/s with audio at 86/s. Onsets and bass hits must match across LED rates.
 - **Reported:** brightness, LEDs above 10%, power, onsets and bass hits per second, and render time.
 - **Checks:** PASS/WARN for each. For example, Spectrum bars warns in silence because of its
   intentional 2% floor glow.
@@ -382,7 +386,11 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   `recordings/rec_*.npz`, to replay the same music against different layouts and effects.
 
 **Verified 2026-09-15:**
-- **Frame rate:** 54–72 frames/s on this PC (WS2815 panel with diffuser, and bare LEDs).
+- **Frame rate:** 54–72 frames/s on this PC (WS2815 panel with diffuser, and bare LEDs). Superseded
+  2026-09-16: LED frames now run on their own clock (258/s for the default 5-output layout) with audio
+  at 86/s, and the screen draws at ~70/s since the image drawing moved into the DLL
+  (`sim/native/surface.cpp`: 1.4 ms per image instead of 24.6 ms in numpy, identical within 1/255).
+  The screen shows the average of the LED frames since its last update. `--led-fps` overrides the rate.
 - **C API:** effects render in 13–34 µs per frame for 600 LEDs; serpentine order and the
   300/300 output split are correct.
 - **Audio features:**
@@ -464,9 +472,8 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
 - **Tuning isn't persistent:** parameters reset to defaults on every reboot.
 - **Normalization test gap:** the bass-heavy test signal had highs below the noise gate, so
   normalization of the top bands hasn't been checked with real music.
-- **Onset detection depends on frame rate:** on the synthetic track, 4.0 onsets/s at 86 frames/s,
-  3.8 at 60, 2.1 at 30. Bass hits stay at 2.0/s. The simulator (55–75 frames/s) slightly
-  under-triggers onset-driven effects compared with the Teensy.
+- **Onset detection no longer depends on frame rate** (fixed 2026-09-16 by the two clocks): it was
+  4.0 onsets/s at 86 frames/s but 2.1 at 30; now 4.0 at 55, 86 and 250 LED frames/s.
 
 ## Next steps
 
@@ -492,11 +499,16 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
 - **LED hardware plan:**
   - **Budget:** WS2815 (12 V, 30 LEDs/m) strips on hand, 40 m total; up to 20 m (600 LEDs) per
     installation, two installations planned in ~12 × 12 ft rooms.
-  - **Data outputs:** 600 LEDs needs 2 outputs for 86 updates/s (1 output ≈ 55/s).
+  - **Data outputs:** planned as **5 outputs, 2 strips (120 LEDs) each**, about 258 updates/s
+    (the default layout). 1 output of 600 ≈ 55/s, 2 ≈ 107/s; 10 single strips (≈ 480/s) would avoid
+    running a data jumper back from each strip's far end but doubles the data wires.
+    OctoWS2811 on the 4.1 takes any pin list (not 14/15, the audio inputs); the CPU cost per frame
+    depends on total LEDs, not outputs, and the DMA interrupt runs below the ADC timer's priority.
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
 - **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
   the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator, and
-  the panel's command contract above.
+  the panel's command contract above. Two clocks: call `Show::pushAudio()` whenever `bandOut` is
+  ready, and `Show::render()` + `leds.show()` whenever the previous frame has finished sending.
 - **Effect design next steps:** run `effects/examples/CompileCheck` on the board to get real effect
   timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage

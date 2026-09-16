@@ -24,13 +24,39 @@ bool Show::selectEffect(uint8_t index) {
   return true;
 }
 
-void Show::render(const AudioFrame& audio, double timeS, float dtS, float brightness, uint8_t* bytes) {
+void Show::pushAudio(const AudioFrame& audio, float dtS) {
+  audio_ = audio;
+  const AudioFeatures& f = analyzer_.update(audio, dtS);
+  if (f.onset) {
+    pendingOnset_ = true;
+    pendingOnsetStrength_ = maxf(pendingOnsetStrength_, f.onsetStrength);
+  }
+  if (f.bassHit) pendingBassHit_ = true;
+  audioFresh_ = true;
+  audioAgeS_ = 0;
+}
+
+void Show::render(double timeS, float dtS, float brightness, uint8_t* bytes) {
   if (layout_.size() == 0) return;
-  const AudioFeatures& features = analyzer_.update(audio, dtS);
+  if (!audioFresh_) audioAgeS_ += dtS;
+
+  // Hold the latest audio features; deliver one-shot events once, and keep the "seconds since"
+  // counters moving at the LED rate rather than in audio-frame steps.
+  frameFeatures_ = analyzer_.features();
+  frameFeatures_.onset = pendingOnset_;
+  frameFeatures_.onsetStrength = pendingOnset_ ? pendingOnsetStrength_ : 0.0f;
+  frameFeatures_.bassHit = pendingBassHit_;
+  frameFeatures_.secondsSinceOnset += audioAgeS_;
+  frameFeatures_.secondsSinceBassHit += audioAgeS_;
+
   ctx_.timeS = timeS;
   ctx_.dtS = dtS;
   ctx_.frame++;
-  effect()->render(layout_, audio, features, ctx_, colors_.data());
+  ctx_.audioFresh = audioFresh_;
+  ctx_.audioAgeS = audioAgeS_;
+  effect()->render(layout_, audio_, frameFeatures_, ctx_, colors_.data());
+  pendingOnset_ = pendingBassHit_ = audioFresh_ = false;
+  pendingOnsetStrength_ = 0;
 
   if (!strobe_) {
     flashing_ = false;

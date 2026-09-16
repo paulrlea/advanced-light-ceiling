@@ -10,7 +10,7 @@
   "spacing_cm": 30.5,
   "axis": "vertical",
   "serpentine": true,
-  "outputs": 2,
+  "outputs": 5,
   "origin_cm": null,
   "watts_per_led": 0.3,
   "volts": 12.0,
