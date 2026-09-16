@@ -43,7 +43,7 @@ Rgb fromHex(uint32_t rgb) {
           srgbToLinear(static_cast<uint8_t>(rgb))};
 }
 
-Rgb mix(Rgb a, Rgb b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
+Rgb mix(Rgb a, Rgb b, float t) { return mixRgb(a, b, t); }
 
 // Spreads `count` colours evenly over the 16 steps (end to end).
 void fill(Palette& p, const Rgb* stops, uint8_t count) {

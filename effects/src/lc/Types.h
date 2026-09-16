@@ -19,6 +19,9 @@ struct Rgb {
 };
 
 inline Rgb operator*(Rgb c, float k) { return {c.r * k, c.g * k, c.b * k}; }
+inline Rgb operator+(Rgb a, Rgb b) { return {a.r + b.r, a.g + b.g, a.b + b.b}; }
+// a -> b as t goes 0 -> 1
+inline Rgb mixRgb(Rgb a, Rgb b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
 inline Rgb& operator+=(Rgb& a, Rgb b) {
   a.r += b.r;
   a.g += b.g;
