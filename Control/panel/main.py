@@ -99,9 +99,16 @@ def main():
     log(f"link: {link.status}")
     model = Model(link=link)
 
-    def on_reconnect():
-        log(f"link back: {link.status} — resending the panel's state")
-        model.resync()
+    def on_reconnect(snapshot=None):
+        """The ceiling owns live state, so mirror it rather than pushing what the panel holds.
+        A device that cannot answer `hello`/`state` gets the old behaviour: resend everything."""
+        if snapshot and snapshot.get("values"):
+            info = snapshot.get("info", {})
+            log(f"link up: {link.status} — mirroring {info.get('name', 'the ceiling')} "
+                f"(catalog {info.get('catalog', '?')}, session {info.get('session', '?')})")
+        else:
+            log(f"link up: {link.status} — no state to read; resending the panel's own")
+        model.sync_from_device(snapshot)
     link.on_reconnect = on_reconnect
 
     app = QtWidgets.QApplication(sys.argv)

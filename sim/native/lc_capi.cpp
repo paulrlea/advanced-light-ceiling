@@ -30,7 +30,10 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 3; }
+LC_API int lc_api_version(void) { return 4; }
+
+// Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
+LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
 
 // Returns the LED count, or -1 for an invalid config.
 LC_API int lc_set_grid(const lc_grid* g) {

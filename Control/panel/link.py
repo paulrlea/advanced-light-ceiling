@@ -18,14 +18,61 @@ READ_TIMEOUT_S = 0.005
 TEENSY_VID = 0x16C0
 
 
-def _announce(link):
-    """After a reconnect the ceiling may have missed anything set while the link was down, so the
-    panel resends its state. main.py points this at Model.resync."""
+def _announce(link, snapshot=None):
+    """A link came up. main.py points this at Model.sync_from_device: the ceiling owns live state,
+    so the panel mirrors what is running instead of pushing what it happens to remember."""
     if link.on_reconnect is not None:
         try:
-            link.on_reconnect()
-        except Exception:                       # a resync must never kill the link thread
+            link.on_reconnect(snapshot)
+        except Exception:                       # a sync must never kill the link thread
             pass
+
+
+class DeviceSync:
+    """Collects the replies to `hello` + `state` into a picture of what the ceiling is running.
+
+    Anything else on the wire (command acknowledgements, the Teensy's own chatter) is ignored, so
+    this can read the same stream the rest of the panel sees.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.info = {}
+        self.values = {}
+        self.selected = None
+        self.saved = None
+        self.done = False
+
+    def feed(self, line):
+        line = line.strip()
+        if line.startswith("# device"):
+            for part in line[len("# device"):].split("|"):
+                words = part.split()
+                if len(words) == 1 and "name" not in self.info:
+                    self.info["name"] = words[0]
+                elif len(words) >= 2:
+                    self.info[words[0]] = " ".join(words[1:])
+        elif line.startswith("# selected"):
+            words = line.split()
+            if len(words) >= 3 and words[2].isdigit():
+                self.selected = int(words[2])
+        elif line.startswith("# value"):
+            words = line.split()
+            if len(words) >= 4:
+                try:
+                    self.values[words[2]] = float(words[3])
+                except ValueError:
+                    pass
+        elif line.startswith("# saved"):
+            self.saved = line.split(maxsplit=2)[-1]
+        elif line.startswith("# end"):
+            self.done = True
+
+    def snapshot(self):
+        return dict(info=dict(self.info), values=dict(self.values), selected=self.selected,
+                    saved=self.saved)
 
 
 class Outbox:
@@ -70,6 +117,7 @@ class NullLink:
 
     def __init__(self, log_size=200):
         self.on_reconnect = None
+        self.device = None
         self.log = []
         self.log_size = log_size
         self.values = {}
@@ -89,6 +137,9 @@ class NullLink:
 
     def save(self):
         self._record("save")
+
+    def pull(self):
+        pass                                    # nothing to mirror in a dry run
 
     def poll(self):
         return []
@@ -121,11 +172,14 @@ class TeensyLink:
         self.replies = []
         self.sent = 0
         self.outbox = Outbox()
+        self.device = None                      # last hello/state snapshot
+        self._sync = DeviceSync()
         self.on_reconnect = None                # set by main.py; see _announce
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="teensy-link")
         self._thread.start()
+        self.pull()                             # mirror the ceiling before touching anything
 
     def set(self, name, value):
         self.outbox.set(name, value)
@@ -135,6 +189,21 @@ class TeensyLink:
 
     def save(self):
         self.outbox.command("save")
+
+    def pull(self):
+        """Ask what the ceiling is running; the answer arrives as replies (see _handle_reply)."""
+        self._sync.reset()
+        self.outbox.command("hello")
+        self.outbox.command("state")
+
+    def _handle_reply(self, reply):
+        self.replies.append(reply)
+        del self.replies[:-50]
+        self._sync.feed(reply)
+        if self._sync.done:
+            self.device = self._sync.snapshot()
+            self._sync.reset()
+            _announce(self, self.device)
 
     def _run(self):
         while not self._stop.is_set():
@@ -151,8 +220,7 @@ class TeensyLink:
                 while self.connected and self.serial.in_waiting:
                     reply = self.serial.readline().decode(errors="replace").strip()
                     if reply:
-                        self.replies.append(reply)
-                        del self.replies[:-50]
+                        self._handle_reply(reply)
             except OSError as e:
                 self._drop(f"serial error: {e}")
             time.sleep(self._interval)
@@ -187,7 +255,7 @@ class TeensyLink:
         self.port_name = port
         self.connected = True
         self.status = f"teensy on {port}"
-        _announce(self)
+        self.pull()                             # _handle_reply announces once the answer is in
         return True
 
     def poll(self):
@@ -223,11 +291,14 @@ class SimLink:
         self.sent = 0
         self._buffer = b""
         self.outbox = Outbox()
+        self.device = None                      # last hello/state snapshot
+        self._sync = DeviceSync()
         self.on_reconnect = None                # set by main.py; see _announce
         self._stop = threading.Event()
         self._interval = 1.0 / send_hz
         self._thread = threading.Thread(target=self._run, daemon=True, name="sim-link")
         self._thread.start()
+        self.pull()                             # mirror the simulator before touching anything
 
     def set(self, name, value):
         self.outbox.set(name, value)
@@ -237,6 +308,21 @@ class SimLink:
 
     def save(self):
         self.outbox.command("save")            # the simulator has nothing to save; it replies err
+
+    def pull(self):
+        """Ask what the simulator is running; the answer arrives as replies (see _handle_reply)."""
+        self._sync.reset()
+        self.outbox.command("hello")
+        self.outbox.command("state")
+
+    def _handle_reply(self, reply):
+        self.replies.append(reply)
+        del self.replies[:-50]
+        self._sync.feed(reply)
+        if self._sync.done:
+            self.device = self._sync.snapshot()
+            self._sync.reset()
+            _announce(self, self.device)
 
     def _run(self):
         import socket
@@ -258,8 +344,7 @@ class SimLink:
                     self._buffer += chunk
                     while b"\n" in self._buffer:
                         raw, _, self._buffer = self._buffer.partition(b"\n")
-                        self.replies.append(raw.decode(errors="replace"))
-                        del self.replies[:-50]
+                        self._handle_reply(raw.decode(errors="replace"))
             except socket.timeout:
                 pass
             except OSError as e:
@@ -290,7 +375,7 @@ class SimLink:
             return False
         self.connected = True
         self.status = f"simulator at {host}:{port}"
-        _announce(self)
+        self.pull()                             # _handle_reply announces once the answer is in
         return True
 
     def poll(self):

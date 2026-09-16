@@ -319,6 +319,10 @@ python sim/simulator.py --control-port 5051                # accept control pane
   - **`list`** describes effects, parameters, units, descriptions, the audio source and whether
     sound settings are live, so the panel can build its pages from a running ceiling. Sound
     settings sent while another source is running are stored and applied if PC audio is selected.
+  - **`hello` and `state`** let a panel mirror what is running instead of pushing stale values
+    over it: `hello` reports the device, protocol, **catalog fingerprint** (`lc::catalogHash()`)
+    and a **session id** that changes on every restart; `state` lists the live values. See
+    [PANEL_PLAN.md → Keeping the two in step](Control/PANEL_PLAN.md#keeping-the-two-in-step-built-2026-09-15).
   - **`save`** is refused: saved state belongs to the Teensy. See
     [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
 
@@ -462,9 +466,9 @@ python sim/simulator.py --control-port 5051                # accept control pane
     Beyond the existing `set`: `effect <index>`, `set fx.<name>`, `set brightness`, `save` and
     `list`. The **strobe** is built (`Show::render`, above), so the LED firmware inherits it by
     driving `Show`; it just needs the two commands wired up.
-  - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and a self-describing
-    `list` command (name, range, description per parameter) so the UI can build its controls
-    automatically.
+  - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and the `list` / `hello` /
+    `state` commands, so the panel can build its controls and mirror the running state instead of
+    overwriting it. The **ceiling owns live state**; the panel pulls it on every connect.
   - **Friendlier controls:** consider collapsing the raw parameters into Contrast
     (range + gamma), Smoothness (attack + release) and Bass/treble balance (norm).
   - **Le Potato caveats:** no onboard Wi-Fi/Bluetooth, weak GPU (test pyqtgraph there early),

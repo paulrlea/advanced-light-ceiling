@@ -109,6 +109,8 @@ class Model:
                    [Setting(group="effect", **p) for p in e["params"]], e.get("preview", []))
             for e in catalog["effects"]
         ]
+        self.catalog_hash = catalog.get("catalog_hash")   # see Model.sync_from_device
+        self.device_session = None                        # changes when the ceiling restarts
         self.sound = [Setting(group="sound", **p) for p in catalog["sound_params"]]
         self.globals = [Setting(group="global", **p) for p in catalog["global_params"]]
         self.effect_index = 0
@@ -406,6 +408,51 @@ class Model:
         self.message = f"effect: {self.effect.name}"
         self._emit("effect")
         self._emit("preview")
+
+    def sync_from_device(self, snapshot):
+        """Mirror what the ceiling is running, after connecting or reconnecting.
+
+        The ceiling owns live state (PANEL_PLAN -> Who owns what): it keeps running while the
+        panel is off and boots into its saved state, so the panel must adopt those values rather
+        than push whatever it last had. Falls back to resync() for a device that can't answer.
+        """
+        if not snapshot or not snapshot.get("values"):
+            self.resync()
+            return
+        info = snapshot.get("info", {})
+        restarted = self.device_session is not None and info.get("session") != self.device_session
+        self.device_session = info.get("session")
+
+        selected = snapshot.get("selected")
+        if selected is not None and 0 <= selected < len(self.effects) and selected != self.effect_index:
+            self.effect_index = selected           # no command back: this is where it already is
+            self.knob_bank = self.toggle_page = 0
+            self.selected_knob = None
+            self.armed_effect = None
+            self.modified = False
+            self._load_preset_names()
+
+        known = {s.command: s for s in self.effect.settings + self.sound + self.globals}
+        applied = 0
+        for command, value in snapshot["values"].items():
+            setting = known.get(command)
+            if setting is not None:
+                setting.value = max(setting.min, min(setting.max, value))
+                applied += 1
+        self.strobing = bool(snapshot["values"].get("strobe", 0) >= 0.5)
+
+        stale = (self.catalog_hash and info.get("catalog")
+                 and info["catalog"] != self.catalog_hash)
+        if stale:
+            # Pads and knobs are built from the catalog; if it disagrees with the ceiling they
+            # point at the wrong effects and parameters. Say so rather than misbehave quietly.
+            self.message = "catalog is stale - regenerate it (gen_catalog.py) and restart"
+        elif restarted:
+            self.message = f"ceiling restarted - showing its state ({applied} settings)"
+        else:
+            self.message = f"mirroring the ceiling ({applied} settings)"
+        for topic in ("effect", "preview", "pads", "knobs"):
+            self._emit(topic)
 
     def resync(self):
         """Send everything: the selected effect, then every setting's current value.

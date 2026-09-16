@@ -13,6 +13,8 @@ command per line:
                                Only --source pc runs that DSP; with any other source the value is
                                stored and applied if PC audio is selected later
     list                       describe everything, ending with "# end"
+    hello                      one line: device, protocol, catalog fingerprint, session, uptime
+    state                      live values only, ending with "# end"
     ping                       "ok"
     save                       refused: the Teensy owns saved state
 
@@ -28,6 +30,22 @@ The `list` reply, one item per line (fields after the numbers are separated by "
 `<setting>` is exactly the name `set` takes: `fx.<param>`, `brightness`, `strobe`, `strobe_bpm`,
 or a Visualizer tuning name. It carries what Control/effect_catalog.json holds, so the panel can
 build its pages from a running ceiling instead of a generated file.
+
+`hello` and `state` exist so a panel can mirror a running ceiling instead of pushing stale values
+over it (PANEL_PLAN -> Who owns what):
+
+    # device <name> | proto <n> | catalog <8 hex> | session <8 hex> | uptime <s> | effects <n> | leds <n> | source <name>
+
+    # selected <index> <name>
+    # value <setting> <value>
+    # saved 0 | 1 | unsupported
+    # end
+
+`catalog` is lc::catalogHash(): every effect and parameter name, range, default and step. If it
+differs from the panel's Control/effect_catalog.json, that catalog is stale and its pads and knobs
+point at the wrong things. `session` changes on every device restart: same session after a
+reconnect means the panel's mirror is still valid, a new one means the device restarted and the
+panel must re-read `state`.
 
 Replies start with "ok" or "err". The socket thread hands commands to the Qt thread through a
 queue, because the engine isn't thread-safe; the caller waits for the reply.

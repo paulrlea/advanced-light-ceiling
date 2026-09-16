@@ -18,6 +18,7 @@ import argparse
 import collections
 import datetime
 import pathlib
+import random
 import threading
 import time
 
@@ -40,6 +41,7 @@ SOURCE_KEYS = ("synthetic", "silence", "teensy", "pc")
 SOURCE_CHOICES = ("Synthetic demo", "Silence", "Teensy (live)", "PC audio (loopback)", "Open recording...")
 DEFAULT_LAYOUT = layouts.LAYOUT_DIR / "20m_panel_8x2.5m_15cm.json"
 ANALYZER_FPS = 86.2
+CONTROL_PROTOCOL = 1  # bumped when the control commands change shape (see control_server)
 HISTORY_S = 10.0
 
 
@@ -122,6 +124,7 @@ class Simulator(QtWidgets.QMainWindow):
         self.onset_flash = self.bass_flash = 0.0
         self.dsp_overrides = {}  # sound settings sent by the panel while no PC audio source ran
         self.control = None
+        self.session = random.getrandbits(32)  # changes every restart; the panel watches it
 
         self._build_ui()
         self._load_layout_into_form()
@@ -154,6 +157,10 @@ class Simulator(QtWidgets.QMainWindow):
             return "ok"
         if word == "list":
             return self._describe()
+        if word == "hello":
+            return self._hello()
+        if word == "state":
+            return self._state()
         if word == "effect":
             return self._command_effect(rest)
         if word == "save":
@@ -209,6 +216,35 @@ class Simulator(QtWidgets.QMainWindow):
             self._build_dsp_controls()
             return f"ok {name} {value:g}"
         return f"err unknown setting '{name}'"
+
+    def _hello(self):
+        """Who this is, and whether the panel's catalog still matches what is running.
+
+        `session` changes on every restart, so a panel that reconnects can tell a brief link
+        drop (same session, its mirror is still good) from a device that restarted (new session,
+        it must re-read the state rather than push its own).
+        """
+        return (f"# device simulator | proto {CONTROL_PROTOCOL} | catalog {self.engine.catalog_hash():08x} "
+                f"| session {self.session:08x} | uptime {time.perf_counter() - self.t0:.1f} "
+                f"| effects {len(self.effects)} | leds {self.led_count} | source {self.source.name}")
+
+    def _state(self):
+        """Live values only: what the panel mirrors on connect. `list` also describes them."""
+        lines = [f"# selected {self.effect_combo.currentIndex()} {self.effect_name}"]
+        for info in self.engine.params():
+            lines.append(f"# value fx.{info['name']} {info['value']:g}")
+        lines.append(f"# value brightness {self.brightness.value() / 100:g}")
+        strobe = self.engine.strobe()
+        lines.append(f"# value strobe {1 if strobe['on'] else 0}")
+        lines.append(f"# value strobe_bpm {strobe['bpm']:g}")
+        sound_live = isinstance(self.source, sources.PcAudioSource)
+        for name in dsp.PARAM_INFO:
+            value = (self.source.processor.params[name] if sound_live
+                     else self.dsp_overrides.get(name, dsp.DEFAULT_PARAMS[name]))
+            lines.append(f"# value {name} {value:g}")
+        lines.append("# saved unsupported")  # the Teensy owns saved state
+        lines.append("# end")
+        return "\n".join(lines)
 
     def _describe(self):
         """The `list` reply: everything the panel needs to build its pages (see control_server)."""

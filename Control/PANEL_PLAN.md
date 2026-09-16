@@ -60,6 +60,7 @@ Control/panel/
   mpk_map.json   CC and note numbers, matching CurrentKeyboard.mpkmini3
   panel_check.py headless checks: replays Control/fixtures/, then drives the model
   simlink_check.py  end-to-end check: starts the simulator and drives it through SimLink
+  state_check.py    mirroring and restarts: does the panel adopt the ceiling's state?
   reconnect_check.py  a link and a controller that vanish and return
   keys_check.py     the keyboard fallback, driven headless (offscreen Qt)
 Control/deploy/      systemd unit, watchdog and how to install them
@@ -72,6 +73,7 @@ python Control/panel/main.py --duration 5 --screenshot shot.png      # automated
 QT_QPA_PLATFORM=linuxfb ~/panelvenv/bin/python Control/panel/main.py --fullscreen   # Potato
 
 python Control/panel/simlink_check.py                                # panel -> simulator check
+python Control/panel/state_check.py                                  # mirroring + restart check
 python sim/simulator.py --control-port 5051 &                        # then, on the same machine:
 python Control/panel/main.py --link sim                              #   drive the simulator live
 # across machines: simulator with --control-host 0.0.0.0, panel with --link sim --host <pc-ip>
@@ -177,6 +179,8 @@ firmware will have to do. `—` means nothing to do for that target.
 | `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
 | `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
 | `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **To build.** README prerequisite; retires the generated catalog |
+| `hello` | One line: device, protocol, catalog fingerprint, session id, uptime | **Done** | **To build.** `lc::catalogHash()` already computes the fingerprint; the session id must change on every boot |
+| `state` | Live values only, ending with `# end`: selected effect, every setting, whether the state is saved | **Done** | **To build.** The same values `list` reports |
 | `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
 
 **Effect indices must match `lc::kEffects` order** in `effects/src/lc/Effects.cpp`, which is also
@@ -219,11 +223,39 @@ reserved, so **seven continuous parameters** fit one knob group.
 
 ### Who owns what
 
-- **Live state:** the **Teensy**. On connect the panel reads `list` and mirrors it, so it never
-  pushes stale values over a running ceiling.
+- **Live state:** the **Teensy**. It runs without the panel and boots into its saved state, so the
+  ceiling is right even if the Potato never comes up.
 - **Presets and the preview:** the **panel**.
 - **Replies:** each `set` currently replies with a full `# params:` line. Fine at ≤60 sets per
   second, but a shorter acknowledgement would be welcome.
+
+### Keeping the two in step (built 2026-09-15)
+
+Either side can restart at any time, so neither may assume the other's state. The rules, and where
+they live:
+
+- **The panel pulls, never pushes, when a link comes up.** `link.pull()` sends `hello` + `state`
+  on connect and after every reconnect; `Model.sync_from_device` adopts the reply. A device that
+  can't answer falls back to the old `resync()` push, so an older Teensy still works.
+  - **This replaced a real hazard:** reconnect used to call `Model.resync()`, which pushed the
+    panel's values. A ceiling that had rebooted into its saved state would have been overwritten
+    by whatever the panel happened to hold.
+- **`session`** changes on every device restart. Same session after a reconnect means the link
+  merely blipped; a new one means the ceiling restarted, and the panel says so on screen.
+- **`catalog`** is `lc::catalogHash()`: every effect and parameter name, range, default and step.
+  `Control/effect_catalog.json` stores the same fingerprint (written by `gen_catalog.py`, which
+  reads it from the real library). If they differ, the panel's pads and knobs point at the wrong
+  things, so the panel says **"catalog is stale"** instead of misbehaving quietly.
+  - **Keeping a catalog panel-side is fine** — the Potato holds the repo and can build and flash
+    the Teensy, so a flash from that tree makes the fingerprints agree by construction. The
+    fingerprint is what turns "must remember to regenerate" into "the panel tells you".
+- **Saving stays explicit** (pad B7 hold → `save`), so flash wear is bounded and nothing is
+  written behind your back. `state` reports `# saved 0|1` so the panel can show unsaved changes;
+  the simulator reports `unsupported`.
+- **Cost:** `hello` is one line and `state` a few hundred bytes, only on connect. Nothing to worry
+  about over USB.
+- **Checked by:** `python Control/panel/state_check.py` — mirrors a running simulator, restarts it
+  underneath the panel, and asserts the panel adopts the new state rather than overwriting it.
 
 ## Staying alive
 

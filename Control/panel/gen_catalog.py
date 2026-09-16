@@ -87,10 +87,14 @@ def main():
         source = sources.SyntheticSource()
         effects.append(dict(index=index, name=name, description=description, params=params,
                             preview=preview_grid(engine, source)))
+    catalog_hash = f"{engine.catalog_hash():08x}"
     engine.close()
 
     catalog = dict(
         generated_from="effects/src/lc + README tuning table",
+        # The ceiling reports the same fingerprint in its `hello`; the panel compares them and
+        # warns when this file no longer matches what is running (Model.sync_from_device).
+        catalog_hash=catalog_hash,
         effects=effects,
         sound_params=SOUND_PARAMS,
         global_params=GLOBAL_PARAMS,

@@ -19,7 +19,7 @@ EFFECTS_SRC = ROOT / "effects" / "src"
 CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 3
+API_VERSION = 4
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
@@ -115,6 +115,7 @@ class Engine:
         lib.lc_set_strobe_bpm.restype = f
         lib.lc_strobe.argtypes = [p(f), i]
         lib.lc_strobe.restype = i
+        lib.lc_catalog_hash.restype = ctypes.c_uint
         if lib.lc_api_version() != API_VERSION:
             raise BuildError(f"DLL API version {lib.lc_api_version()} != {API_VERSION}")
         self.led_count = 0
@@ -179,6 +180,10 @@ class Engine:
         self._lib.lc_render(time_s, dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left),
                             agc_ref_db, brightness, _ptr(self._out, ctypes.c_ubyte))
         return self._out.reshape(-1, 3)
+
+    def catalog_hash(self):
+        """Fingerprint of the effects and parameters in this build (lc::catalogHash)."""
+        return int(self._lib.lc_catalog_hash())
 
     def set_strobe(self, on):
         """Turn the manual strobe overlay on or off (lc::Show)."""

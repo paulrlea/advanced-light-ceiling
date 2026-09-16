@@ -12,6 +12,7 @@
 
 #include "lc/Types.h"
 #include "lc/AudioFeatures.h"
+#include "lc/Catalog.h"
 #include "lc/BandNormalizer.h"
 #include "lc/Layout.h"
 #include "lc/Effect.h"
