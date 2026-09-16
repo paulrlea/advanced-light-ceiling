@@ -4,7 +4,7 @@
 
 namespace lc {
 
-// Each bass hit launches an expanding ring of light across the ceiling; the
+// Each kick (features.bassHit) launches an expanding ring of light across the ceiling; the
 // mid bands add a dim colour wash underneath. The pad launches a ring by hand.
 class BassRipple : public Effect {
  public:

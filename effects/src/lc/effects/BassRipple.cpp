@@ -5,8 +5,8 @@ namespace lc {
 BassRipple::BassRipple()
     : Effect(params_, kCount),
       params_{
-          makeParam("threshold", "How far bass must jump above its recent average to launch a ring", 0.02f, 1,
-                    0.2f),
+          makeParam("threshold", "Extra bass jump needed on top of a detected kick (0 = a ring on every kick)", 0,
+                    0.5f, 0),
           makeParam("speed_cm_s", "How fast rings expand", 20, 600, 150),
           makeParam("width_cm", "Thickness of each ring", 2, 150, 25),
           makeParam("decay_s", "How long a ring stays bright", 0.1f, 5, 1.2f),
@@ -57,8 +57,11 @@ void BassRipple::spawn(const Layout& layout, double now, float strength) {
 void BassRipple::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
                         const RenderContext& ctx, Rgb* out) {
   (void)audio;
-  // Uses bassRise directly (not features.bassHit) so the threshold stays adjustable per effect.
-  if (features.bassRise > p(kThreshold) && ctx.timeS - lastSpawn_ > 0.12) spawn(layout, ctx.timeS, features.bass);
+  // Rings follow the shared kick detection. The old rule (bassRise above 0.2) fired on about 1% of
+  // frames of real hard dance, where a detected kick's bassRise is typically 0.12 (calibration/).
+  // Strength comes from how hard the bass jumped, not its level, which sits high on dense mixes.
+  if (features.bassHit && features.bassRise > p(kThreshold) && ctx.timeS - lastSpawn_ > 0.12)
+    spawn(layout, ctx.timeS, 0.45f + 2.2f * features.bassRise);
   if (ctx.triggerPressed) spawn(layout, ctx.timeS, 0.5f + 0.5f * ctx.triggerVelocity);
 
   const Palette& pal = paletteOf(ctx);

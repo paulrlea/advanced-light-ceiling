@@ -7,8 +7,8 @@ BeatTiles::BeatTiles()
       params_{
           makeParam("tiles_across", "Tiles across the strips", 1, 16, 5, 1),
           makeParam("tiles_along", "Tiles along the strips", 1, 16, 6, 1),
-          makeParam("per_kick", "Tiles lit by each kick", 1, 8, 3, 1),
-          makeParam("fade_s", "How long a lit tile takes to fade", 0.05f, 3, 0.45f),
+          makeParam("per_kick", "Tiles lit by each kick", 1, 8, 4, 1),
+          makeParam("fade_s", "How long a lit tile takes to fade", 0.05f, 3, 0.7f),
           makeParam("onset_tiles", "Chance that other hits (snares, hats) light a dimmer tile", 0, 1, 0.5f),
           makeParam("color_step", "Colour change per kick (0 = every tile a random colour)", 0, 0.5f, 0.08f),
           makeParam("gaps", "1 = dark lines between tiles", 0, 1, 1, 1),
@@ -94,8 +94,10 @@ void BeatTiles::render(const Layout& layout, const AudioFrame& audio, const Audi
     assignTiles(layout);
   const Palette& pal = paletteOf(ctx);
 
-  if (features.bassHit) light(static_cast<int>(p(kPerKick)), 0.6f + 0.4f * clamp01(features.bass * 1.5f));
-  else if (features.onset && rng_.next01() < p(kOnsetTiles)) light(1, 0.35f + 0.3f * features.onsetStrength);
+  // Kick tiles light near full: bass level sits high on every dense mix, so scaling by it made tiles
+  // dim without telling kicks apart. How hard the bass jumped does (calibration/).
+  if (features.bassHit) light(static_cast<int>(p(kPerKick)), clamp01(0.8f + 1.2f * features.bassRise));
+  else if (features.onset && rng_.next01() < p(kOnsetTiles)) light(1, 0.45f + 0.3f * features.onsetStrength);
   if (ctx.triggerPressed) light(1, 0.4f + 0.6f * ctx.triggerVelocity);
 
   const float decay = std::exp(-ctx.dtS / p(kFade));

@@ -3,18 +3,21 @@
 namespace lc {
 
 namespace {
-// Treble below this (display level, 0-1) spawns nothing, so residual noise stays dark.
-constexpr float kTrebleGate = 0.05f;
+// Treble (display level, 0-1) below the gate spawns nothing; at kTrebleFull the rate is full. Measured
+// on real hard dance: treble's median is 0.04, 75th percentile 0.11, 95th 0.31 (calibration/), so the
+// old 0.05 gate with full rate at 1.0 left the ceiling nearly dark.
+constexpr float kTrebleGate = 0.02f;
+constexpr float kTrebleFull = 0.25f;
 constexpr float kShowerRate = 150.0f;  // sparkles per second while the pad is held
 }  // namespace
 
 Sparkle::Sparkle()
     : Effect(params_, kCount),
       params_{
-          makeParam("rate_per_s", "Sparkles per second when the treble is at full level", 0, 200, 40),
+          makeParam("rate_per_s", "Sparkles per second when the treble is strong", 0, 200, 70),
           makeParam("burst", "Extra sparkles thrown in on each hit", 0, 40, 10, 1),
-          makeParam("fade_s", "How long each sparkle takes to fade out", 0.05f, 3, 0.4f),
-          makeParam("size_cm", "Radius of each sparkle", 1, 40, 6),
+          makeParam("fade_s", "How long each sparkle takes to fade out", 0.05f, 3, 0.45f),
+          makeParam("size_cm", "Radius of each sparkle", 1, 40, 9),
           makeParam("color_spread", "0 = one colour, 1 = sparkles take colours from the whole palette", 0, 1, 0.3f),
           makeParam("paleness", "How close to white each sparkle is", 0, 1, 0.55f),
       } {
@@ -62,7 +65,7 @@ void Sparkle::render(const Layout& layout, const AudioFrame& audio, const AudioF
   (void)audio;
 
   // Steady stream from treble energy, scaled by dtS so the rate doesn't depend on frame rate.
-  const float treble = clamp01((features.treble - kTrebleGate) / (1.0f - kTrebleGate));
+  const float treble = clamp01((features.treble - kTrebleGate) / (kTrebleFull - kTrebleGate));
   pending_ += (p(kRate) * treble + (ctx.triggerHeld ? kShowerRate * ctx.triggerVelocity : 0.0f)) * ctx.dtS;
   int budget = kMaxSparks;  // don't loop forever after a long frame
   while (pending_ >= 1.0f && budget-- > 0) {
@@ -71,8 +74,9 @@ void Sparkle::render(const Layout& layout, const AudioFrame& audio, const AudioF
   }
   if (pending_ > 1.0f) pending_ = 0;
 
-  if (features.onset) {
-    const int n = static_cast<int>(p(kBurst) * (0.5f + 0.5f * features.onsetStrength) + 0.5f);
+  if (features.onset || features.bassHit) {
+    const float strength = features.onset ? features.onsetStrength : 0.6f;
+    const int n = static_cast<int>(p(kBurst) * (0.5f + 0.5f * strength) + 0.5f);
     for (int k = 0; k < n; k++) spawn(layout, ctx.timeS, 1.0f);
   }
   if (ctx.triggerPressed) {

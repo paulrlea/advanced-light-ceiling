@@ -10,7 +10,7 @@ Chase::Chase()
           makeParam("pattern", "0 sweep, 1 bounce, 2 out from the centre, 3 fill up then clear", 0, 3, 0, 1),
           makeParam("tail", "Length of the fading trail, in strips", 0, 6, 1.5f),
           makeParam("width", "Width of each bar, in strips", 0.3f, 3, 1),
-          makeParam("react", "How much kicks punch up the brightness", 0, 1, 0.4f),
+          makeParam("react", "How much kicks punch up the brightness (0 = steady)", 0, 1, 0.7f),
           makeParam("kick_sync", "1 = pull the beat toward detected kicks so it stays in time", 0, 1, 1, 1),
           makeParam("glide", "1 = bars slide smoothly; 0 = they jump strip to strip", 0, 1, 1, 1),
           makeParam("along_strips", "1 = bars run along the strips instead of across them", 0, 1, 0, 1),
@@ -56,7 +56,8 @@ void Chase::render(const Layout& layout, const AudioFrame& audio, const AudioFea
   if (features.bassHit) kick_ = 1.0f;
   kick_ *= std::exp(-ctx.dtS / 0.18f);
   const float react = p(kReact);
-  const float brightness = (1.0f - 0.5f * react) + 0.5f * react * kick_;
+  // Between kicks the bars dim by up to 75%; a kick brings them back to full.
+  const float brightness = (1.0f - 0.75f * react) + 0.75f * react * kick_;
 
   const float lanes = lanes_;
   const double travelled = on(kGlide) ? pos_ : std::floor(pos_);
