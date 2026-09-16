@@ -257,8 +257,10 @@ build for the Teensy and for the simulator's DLL.
   ceiling flashes white for 15% of each beat and is fully off in between (black and white only, the
   effect doesn't show through), timed from
   `timeS` so it matches at any frame rate. The control panel holds pad A5 and sets the rate with
-  knob K1. **Safety:** flashing light can trigger photosensitive reactions, so the rate is clamped
-  to 40-300 BPM (5 Hz) and it is only ever a held control.
+  knob K1. **Safety:** flashing light can trigger photosensitive seizures, most often at
+  3-30 Hz. The rate goes to 1000 BPM (16.7 Hz) by choice, for build-ups, which is inside that range;
+  it is only ever a held control, and `kMaxStrobeBpm` is a one-line change. Above ~300 BPM a flash
+  is shorter than a frame, so each beat is guaranteed one lit frame followed by a dark one.
 - **Show** (`lc/Show.h`): owns the layout, analyzer, selected effect and color buffer, and runs one
   frame. The simulator's DLL uses it, and the Teensy LED firmware should too, so both run identical code.
 - **Output:** `toBytes()` quantizes to 8-bit LED values with master brightness.

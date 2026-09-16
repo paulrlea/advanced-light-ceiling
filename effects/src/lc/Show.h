@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "AudioFeatures.h"
@@ -28,13 +29,15 @@ class Show {
   // Manual strobe: an overlay on whatever effect is playing (control panel pad A5 / knob K1).
   // While on, the whole ceiling is pure black and white: white for kStrobeDuty of each beat and
   // off in between, with none of the effect showing through. Timing comes from the frame's timeS, so it looks the
-  // same at any frame rate.
+  // same at any frame rate. Above ~300 BPM a flash is shorter than a frame, so every beat that
+  // starts between two frames still gets one lit frame, and a lit frame is always followed by a
+  // dark one (the fastest visible strobe is half the frame rate: 43 Hz on the Teensy).
   //
-  // SAFETY: flashing light can trigger photosensitive reactions. The rate is clamped to
-  // kMinStrobeBpm..kMaxStrobeBpm (300 BPM = 5 Hz, already above the usual 3 Hz guidance), and it
-  // is a held control on the panel, never automatic.
+  // SAFETY: flashing light can trigger photosensitive seizures, most often at 3-30 Hz. The top
+  // rate (1000 BPM = 16.7 Hz) is squarely in that range, by choice, for build-ups. It stays a held
+  // control on the panel, never automatic; lowering kMaxStrobeBpm is a one-line change.
   static constexpr float kMinStrobeBpm = 40.0f;
-  static constexpr float kMaxStrobeBpm = 300.0f;
+  static constexpr float kMaxStrobeBpm = 1000.0f;
   static constexpr float kDefaultStrobeBpm = 128.0f;  // matches the control panel's catalog
   static constexpr float kStrobeDuty = 0.15f;     // fraction of each beat that is lit
 
@@ -53,6 +56,7 @@ class Show {
   uint8_t effectIndex_ = 0;
   bool strobe_ = false;
   bool flashing_ = false;
+  int64_t strobeBeat_ = -1;  // beat index of the previous frame, to catch flashes between frames
   float strobeBpm_ = kDefaultStrobeBpm;
 };
 

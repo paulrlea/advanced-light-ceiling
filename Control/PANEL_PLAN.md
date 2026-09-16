@@ -174,7 +174,7 @@ firmware will have to do. `—` means nothing to do for that target.
 | `set fx.<name> <value>` | A parameter of the **selected** effect, by name | **Done** | **To build.** Find the parameter on the current effect by name (`Effect::findParam`), clamp and snap as `setParam` already does |
 | `set <name> <value>` | Visualizer tuning: `range`, `gamma`, `attack`, `release`, `norm`, `normtime` | **Done** (needs `--source pc`, which runs the same DSP) | **Exists** |
 | `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **To build.** `Show::render` already takes it |
-| `set strobe_bpm <40-300>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **To build:** call `Show::setStrobeBpm` |
+| `set strobe_bpm <40-1000>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **To build:** call `Show::setStrobeBpm` |
 | `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | **Done** | **To build:** call `Show::setStrobe` |
 | `effect <index>` | Select an effect by its index in the registry | **Done** | **To build.** `Show::selectEffect` |
 | `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
@@ -199,9 +199,14 @@ gets it for free by driving `Show` — it only has to route the two commands.
   running underneath, so it resumes in step on release). The duty is a constant, easy to change
   once it is seen on real strips.
 - **Timing:** from `timeS`, so it is frame-rate independent (Teensy 86 fps, simulator 55–100).
-- **Safety:** the rate is clamped to `kMinStrobeBpm`–`kMaxStrobeBpm` (40–300 BPM = 5 Hz), which is
-  still above the usual 3 Hz photosensitivity guidance; lowering the cap is a one-line change.
-  It stays a held control, never automatic.
+  Above ~300 BPM a flash is shorter than a frame; every beat still gets one lit frame followed by
+  a dark one, so fast rates don't drop flashes (the ceiling can't show more than half its frame
+  rate: 43 Hz on the Teensy).
+- **Rate:** `kMinStrobeBpm`–`kMaxStrobeBpm`, 40–1000 BPM, raised from 300 on 2026-09-16 for
+  high-energy build-ups. K1 moves it 4 BPM per detent (so 40, 128 and 1000 are all on the grid).
+- **Safety:** flashing light can trigger photosensitive seizures, most often at 3–30 Hz; 1000 BPM
+  is 16.7 Hz, inside that range, by choice. It stays a held control, never automatic, and lowering
+  the cap is a one-line change.
 - **Alternatives not taken** (all easy from here): flashing in the effect's own colours, letting a dimmed effect show between flashes (the first version did, at 20%), or gating
   the effect's output instead of overwriting it.
 

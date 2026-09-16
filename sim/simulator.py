@@ -295,7 +295,7 @@ class Simulator(QtWidgets.QMainWindow):
         strobe = self.engine.strobe()
         lines.append(param("strobe", 0, 1, 0, 1, 1 if strobe["on"] else 0, "",
                            "Manual strobe overlay: flashes the whole ceiling over the effect"))
-        lines.append(param("strobe_bpm", strobe["min_bpm"], strobe["max_bpm"], 128, 1, strobe["bpm"],
+        lines.append(param("strobe_bpm", strobe["min_bpm"], strobe["max_bpm"], 128, 4, strobe["bpm"],
                            "BPM", "Strobe rate; clamped for safety by lc::Show"))
 
         # Visualizer tuning: only the PC audio source runs that DSP, but values sent to any other
@@ -435,12 +435,12 @@ class Simulator(QtWidgets.QMainWindow):
         self.strobe_check.setStyleSheet("QPushButton:checked { background: #e8e8e8; color: #000; font-weight: bold; }")
         self.strobe_check.toggled.connect(self._strobe_toggled)
         self.strobe_bpm = QtWidgets.QDoubleSpinBox()
-        self.strobe_bpm.setRange(40, 300)  # lc::Show kMinStrobeBpm..kMaxStrobeBpm
+        self.strobe_bpm.setRange(40, 1000)  # lc::Show kMinStrobeBpm..kMaxStrobeBpm
         self.strobe_bpm.setDecimals(0)
-        self.strobe_bpm.setSingleStep(1)
+        self.strobe_bpm.setSingleStep(4)
         self.strobe_bpm.setValue(128)
         self.strobe_bpm.setSuffix(" BPM")
-        self.strobe_bpm.setToolTip("Strobe rate; arrows or scroll step 1 BPM, PgUp/PgDn step 10")
+        self.strobe_bpm.setToolTip("Strobe rate; arrows or scroll step 4 BPM, PgUp/PgDn step 40; type any value")
         self.strobe_bpm.valueChanged.connect(self._strobe_bpm_changed)
         strobe_row = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(strobe_row)

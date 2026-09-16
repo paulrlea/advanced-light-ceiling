@@ -8,7 +8,7 @@ command per line:
     set fx.<param> <value>     set a parameter of the current effect
     set brightness <value>     master brightness, 0-1
     set strobe <0|1>           manual strobe overlay on/off (panel pad A5)
-    set strobe_bpm <40-300>    strobe rate, clamped for safety by lc::Show (panel knob K1)
+    set strobe_bpm <40-1000>    strobe rate, clamped for safety by lc::Show (panel knob K1)
     set <name> <value>         Visualizer tuning: range, gamma, attack, release, norm, normtime.
                                Only --source pc runs that DSP; with any other source the value is
                                stored and applied if PC audio is selected later

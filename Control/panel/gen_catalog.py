@@ -40,7 +40,7 @@ GLOBAL_PARAMS = [
          default=1, step=0.01, unit=""),
     # Always on knob K1, whatever page is selected (Control/design/panel_implementation.md).
     dict(name="strobe_bpm", description="Manual strobe rate. K1 is reserved on every page.",
-         min=40, max=300, default=128, step=1, unit="BPM"),
+         min=40, max=1000, default=128, step=4, unit="BPM"),
 ]
 
 # The panel's preview pane: one still frame per effect, rendered here from the real effect so it
