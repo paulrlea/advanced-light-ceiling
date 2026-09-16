@@ -38,6 +38,8 @@ class Show {
   }
   // The features the effect saw on the last render().
   const AudioFeatures& features() const { return frameFeatures_; }
+  // Detection constants of the shared analyzer (see AnalyzerTuning).
+  AnalyzerTuning& analyzerTuning() { return analyzer_.tuning(); }
 
   // Manual strobe: an overlay on whatever effect is playing (control panel pad A5 / knob K1).
   // While on, the whole ceiling is pure black and white: white for kStrobeDuty of each beat and

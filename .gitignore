@@ -13,3 +13,6 @@ build/
 
 # Panel presets saved from the control panel (machine-specific)
 Control/presets/
+
+# Calibration audio: the user's own tracks, never committed (only band levels are)
+calibration/audio/

@@ -138,7 +138,7 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 | `bassRise`, `midRise`, `trebleRise` | about −1…1 | how far each range is above its ~0.4 s average: "getting louder right now" |
 | `flux[b]`, `totalFlux` | 0–1 | how much each band (and all bands on average) jumped since the previous audio frame |
 | `onset`, `onsetStrength` | bool, 0–1 | a sudden jump in `totalFlux` (drum hits, note attacks); true for exactly one LED frame |
-| `bassHit` | bool | `bassRise` crossed 0.1 (kicks), at most every 0.12 s |
+| `bassHit` | bool | `bassRise` crossed 0.1 (kicks), at most every 0.12 s. Both are `lc::AnalyzerTuning` values, measured against real music by `sim/calibrate.py` |
 | `secondsSinceOnset`, `secondsSinceBassHit` | seconds | for decays and "time since the beat" animations |
 
 - **Tuning your own trigger:** use the continuous value instead of the boolean, e.g.

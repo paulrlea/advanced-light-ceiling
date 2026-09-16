@@ -30,7 +30,7 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 6; }
+LC_API int lc_api_version(void) { return 7; }
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
@@ -199,6 +199,24 @@ LC_API int lc_color(float* out, int capacity) {
   out[3] = show.colorCycleS();
   out[4] = show.triggerHeld() ? 1.0f : 0.0f;
   return 5;
+}
+
+// Audio analyzer tuning (lc::AnalyzerTuning), by index: name, value and range.
+LC_API int lc_analyzer_param_count(void) { return lc::AnalyzerTuning::kCount; }
+LC_API int lc_analyzer_param_info(int i, const char** name, float* value, float* minValue, float* maxValue) {
+  if (i < 0 || i >= lc::AnalyzerTuning::kCount) return -1;
+  const uint8_t k = static_cast<uint8_t>(i);
+  *name = lc::AnalyzerTuning::name(k);
+  *value = show.analyzerTuning().get(k);
+  *minValue = lc::AnalyzerTuning::minValue(k);
+  *maxValue = lc::AnalyzerTuning::maxValue(k);
+  return 0;
+}
+// Returns the value applied (clamped).
+LC_API float lc_set_analyzer_param(int i, float value) {
+  if (i < 0 || i >= lc::AnalyzerTuning::kCount) return 0;
+  show.analyzerTuning().set(static_cast<uint8_t>(i), value);
+  return show.analyzerTuning().get(static_cast<uint8_t>(i));
 }
 
 // Writes the features from the last render (LC_F_COUNT values, bools as 0/1). Returns the count.

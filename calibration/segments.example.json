@@ -1,0 +1,25 @@
+{
+  "audio_dir": "D:/Music",
+  "segments": [
+    {
+      "id": "techno_example_groove",
+      "file": "Techno/Artist - Track.mp3",
+      "start": "2:08",
+      "duration": 30,
+      "genre": "techno",
+      "section": "groove",
+      "bpm": 132,
+      "drops": []
+    },
+    {
+      "id": "hard_dance_example_drop1",
+      "file": "Hard Dance/Artist - Track.flac",
+      "start": "1:44",
+      "duration": 32,
+      "genre": "hard_dance",
+      "section": "build+drop",
+      "bpm": 150,
+      "drops": ["2:00"]
+    }
+  ]
+}

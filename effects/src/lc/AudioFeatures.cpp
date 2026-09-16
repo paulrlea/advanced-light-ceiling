@@ -4,12 +4,21 @@ namespace lc {
 
 namespace {
 
-constexpr float kRangeAverageS = 0.4f;
-constexpr float kFluxAverageS = 0.5f;
-constexpr float kOnsetMinJump = 0.02f;   // ignores tiny wiggles in quiet passages
-constexpr float kOnsetDeviations = 2.5f;
-constexpr float kOnsetRefractoryS = 0.1f;
-constexpr float kBassHitRefractoryS = 0.12f;
+struct TuningField {
+  const char* name;
+  float AnalyzerTuning::*field;
+  float minValue, maxValue;
+};
+
+const TuningField kTuningFields[AnalyzerTuning::kCount] = {
+    {"range_average_s", &AnalyzerTuning::rangeAverageS, 0.05f, 5.0f},
+    {"flux_average_s", &AnalyzerTuning::fluxAverageS, 0.05f, 5.0f},
+    {"onset_min_jump", &AnalyzerTuning::onsetMinJump, 0.0f, 0.5f},
+    {"onset_deviations", &AnalyzerTuning::onsetDeviations, 0.5f, 10.0f},
+    {"onset_refractory_s", &AnalyzerTuning::onsetRefractoryS, 0.02f, 1.0f},
+    {"bass_hit_rise", &AnalyzerTuning::bassHitRise, 0.005f, 1.0f},
+    {"bass_hit_refractory_s", &AnalyzerTuning::bassHitRefractoryS, 0.02f, 1.0f},
+};
 
 float meanOf(const float* a, const float* b, uint8_t from, uint8_t to) {
   if (to <= from) return 0;
@@ -19,6 +28,14 @@ float meanOf(const float* a, const float* b, uint8_t from, uint8_t to) {
 }
 
 }  // namespace
+
+const char* AnalyzerTuning::name(uint8_t i) { return i < kCount ? kTuningFields[i].name : ""; }
+float AnalyzerTuning::minValue(uint8_t i) { return i < kCount ? kTuningFields[i].minValue : 0.0f; }
+float AnalyzerTuning::maxValue(uint8_t i) { return i < kCount ? kTuningFields[i].maxValue : 0.0f; }
+float AnalyzerTuning::get(uint8_t i) const { return i < kCount ? this->*(kTuningFields[i].field) : 0.0f; }
+void AnalyzerTuning::set(uint8_t i, float value) {
+  if (i < kCount) this->*(kTuningFields[i].field) = clampf(value, kTuningFields[i].minValue, kTuningFields[i].maxValue);
+}
 
 void visualizerBandEdgesHz(uint8_t numBands, float* edgesHz) {
   constexpr float fs = 24000000.0f / 544;
@@ -69,7 +86,8 @@ const AudioFeatures& AudioAnalyzer::update(const AudioFrame& audio, float dtS) {
   f_.mid = meanOf(audio.left, audio.right, bassEnd_, midEnd_);
   f_.treble = meanOf(audio.left, audio.right, midEnd_, n);
 
-  const float rangeA = 1.0f - std::exp(-dtS / kRangeAverageS);
+  const AnalyzerTuning& t = tuning_;
+  const float rangeA = 1.0f - std::exp(-dtS / t.rangeAverageS);
   f_.bassRise = f_.bass - bassAvg_;
   f_.midRise = f_.mid - midAvg_;
   f_.trebleRise = f_.treble - trebleAvg_;
@@ -95,15 +113,15 @@ const AudioFeatures& AudioAnalyzer::update(const AudioFrame& audio, float dtS) {
   f_.secondsSinceBassHit += dtS;
 
   const float jump = f_.totalFlux - fluxAvg_;
-  f_.onset = jump > kOnsetMinJump && jump > kOnsetDeviations * fluxDev_ &&
-             f_.secondsSinceOnset > kOnsetRefractoryS;
+  f_.onset = jump > t.onsetMinJump && jump > t.onsetDeviations * fluxDev_ &&
+             f_.secondsSinceOnset > t.onsetRefractoryS;
   f_.onsetStrength = f_.onset ? clamp01(jump / maxf(4.0f * fluxDev_, 0.05f)) : 0.0f;
   if (f_.onset) f_.secondsSinceOnset = 0;
-  const float fluxA = 1.0f - std::exp(-dtS / kFluxAverageS);
+  const float fluxA = 1.0f - std::exp(-dtS / t.fluxAverageS);
   fluxAvg_ += (f_.totalFlux - fluxAvg_) * fluxA;
   fluxDev_ += (std::fabs(jump) - fluxDev_) * fluxA;
 
-  f_.bassHit = f_.bassRise > kBassHitRise && f_.secondsSinceBassHit > kBassHitRefractoryS;
+  f_.bassHit = f_.bassRise > t.bassHitRise && f_.secondsSinceBassHit > t.bassHitRefractoryS;
   if (f_.bassHit) f_.secondsSinceBassHit = 0;
   return f_;
 }

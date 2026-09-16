@@ -320,6 +320,15 @@ arduino-cli compile --fqbn teensy:avr:teensy41 --library effects --warnings all 
 It should end with the Teensy memory usage and no warnings. If flashed, the sketch also prints each
 effect's time per frame on the board (replaces the Visualizer until reflashed; not yet run on hardware).
 
+**Calibration against real music** (`calibration/`, `sim/calibrate.py`): segments of real tracks,
+imported through `sim/dsp.py` into band levels plus reference kick and beat labels taken from the raw
+audio (no audio is stored). `report` measures the analyzer (bass-hit precision, recall and latency
+against the kicks, onset twitchiness, feature spread) and every effect (brightness, contrast, dark or
+pinned time, jitter, how well it follows kicks, consistency across tracks); `sweep` searches the
+analyzer's kick settings, which are `lc::AnalyzerTuning` values settable through the C API without a
+rebuild; `suggest` proposes groove and build-and-drop segments from whole tracks. See
+[calibration/README.md](calibration/README.md).
+
 **Headless effect test:** `python sim/effect_check.py <effect name>` (`--list`, `--layout`,
 `--set name=value`, `--palette name|index`, `--color-mode 0-3`). It builds the DLL and renders the
 effect without a window:

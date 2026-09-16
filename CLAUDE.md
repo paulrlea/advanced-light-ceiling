@@ -44,6 +44,9 @@ results, gotchas and open items. This file only covers how to operate in this en
     `--duration` the window stays open on the user's screen. Use `--source silence` and
     `--set name=value` rather than editing code to test states. `--palette <name>` and
     `--color-mode N` set the colour (both tools); `effect_check.py` also presses the pad B8 trigger.
+- **Real-music calibration:** `python sim/calibrate.py report` (see `calibration/README.md`). Tune
+  analyzer settings with `--analyzer name=value --compare <saved>` before changing code. The band
+  recordings in `calibration/bands/` come from the user's own tracks; never commit audio.
 - **Two clocks:** audio frames (86/s) and LED frames (the layout's data limit, ~258/s by default)
   run independently in `lc::Show` and the simulator. Sources return `new_frames(t)`; the stats line
   shows `LEDs / audio / screen` rates. `sim/native/surface.cpp` draws the image and is sim-only.

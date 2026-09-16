@@ -20,7 +20,7 @@ CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 6
+API_VERSION = 7
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
@@ -136,6 +136,11 @@ class Engine:
         lib.lc_set_color_cycle_s.argtypes = [f]
         lib.lc_set_color_cycle_s.restype = f
         lib.lc_set_trigger.argtypes = [i, f]
+        lib.lc_analyzer_param_count.restype = i
+        lib.lc_analyzer_param_info.argtypes = [i, p(c), p(f), p(f), p(f)]
+        lib.lc_analyzer_param_info.restype = i
+        lib.lc_set_analyzer_param.argtypes = [i, f]
+        lib.lc_set_analyzer_param.restype = f
         lib.lc_color.argtypes = [p(f), i]
         lib.lc_color.restype = i
         lib.lc_surface_splat.argtypes = [p(f), i, p(i), p(f), i, i, p(f)]
@@ -257,6 +262,21 @@ class Engine:
         self._lib.lc_color(_ptr(v, ctypes.c_float), 5)
         return dict(palette=int(v[0]), active=int(v[1]), mode=int(v[2]), cycle_s=float(v[3]),
                     trigger_held=bool(v[4]))
+
+    def analyzer_params(self):
+        """The audio analyzer's tuning: [dict(name, value, min, max)] (lc::AnalyzerTuning)."""
+        out = []
+        for k in range(self._lib.lc_analyzer_param_count()):
+            name = ctypes.c_char_p()
+            vals = [ctypes.c_float() for _ in range(3)]
+            self._lib.lc_analyzer_param_info(k, ctypes.byref(name), *map(ctypes.byref, vals))
+            out.append(dict(name=name.value.decode(), value=vals[0].value, min=vals[1].value, max=vals[2].value))
+        return out
+
+    def set_analyzer_param(self, name, value):
+        """Set one analyzer tuning value by name; returns the value applied (clamped)."""
+        names = [p["name"] for p in self.analyzer_params()]
+        return self._lib.lc_set_analyzer_param(names.index(name), float(value))
 
     def set_strobe(self, on):
         """Turn the manual strobe overlay on or off (lc::Show)."""
