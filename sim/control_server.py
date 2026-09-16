@@ -8,7 +8,11 @@ command per line:
     set fx.<param> <value>     set a parameter of the current effect
     set brightness <value>     master brightness, 0-1
     set strobe <0|1>           manual strobe overlay on/off (panel pad A5)
-    set strobe_bpm <40-1000>    strobe rate, clamped for safety by lc::Show (panel knob K1)
+    set strobe_bpm <40-1000>   strobe rate, clamped for safety by lc::Show (panel knob K1)
+    set palette <0-24>         global palette (the panel's keys); recolours what is running
+    set color_mode <0-3>       on effect change: 0 effect defaults, 1 hold, 2 random, 3 cycle
+    set color_cycle_s <5-600>  cycle mode: seconds per palette
+    trigger <1|0> [velocity]   the selected effect's manual trigger (panel pad B8): press, release
     set <name> <value>         Visualizer tuning: range, gamma, attack, release, norm, normtime.
                                Only --source pc runs that DSP; with any other source the value is
                                stored and applied if PC audio is selected later
@@ -20,7 +24,8 @@ command per line:
 
 The `list` reply, one item per line (fields after the numbers are separated by " | "):
 
-    # effect <index> <name> | <description>
+    # effect <index> <name> | <description> | trigger <label, empty if none> | palette <signature, -1 if none>
+    # palette <index> <name> | <16 colours as #rrggbb, sRGB>
     # selected <index> <name>
     # param <setting> <min> <max> <default> <step> <value> | <unit> | <description>
     # source <audio source name>
@@ -38,6 +43,7 @@ over it (PANEL_PLAN -> Who owns what):
 
     # selected <index> <name>
     # value <setting> <value>
+    # active_palette <index> <name>      what the effect is drawing with (may be its own palette)
     # saved 0 | 1 | unsupported
     # end
 
@@ -46,6 +52,15 @@ differs from the panel's Control/effect_catalog.json, that catalog is stale and 
 point at the wrong things. `session` changes on every device restart: same session after a
 reconnect means the panel's mirror is still valid, a new one means the device restarted and the
 panel must re-read `state`.
+
+`effect` also reports the global palette afterwards, because random colour mode picks a new one on
+every effect change:
+
+    ok effect <index> <name>
+    # report palette <index>
+
+A `# report <setting> <value>` line is a value the device changed by itself; a mirroring panel
+applies it without sending anything back.
 
 Replies start with "ok" or "err". The socket thread hands commands to the Qt thread through a
 queue, because the engine isn't thread-safe; the caller waits for the reply.

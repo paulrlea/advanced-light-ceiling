@@ -24,7 +24,7 @@ import time
 
 import numpy as np
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtWidgets
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 import control_server
 import dsp
@@ -46,10 +46,28 @@ ANALYZER_FPS = 86.2
 # LED frames since its last update, which is what an eye integrates.
 LED_FPS_CAP = 400.0
 LED_CATCHUP_S = 0.25  # after a stall, skip ahead rather than rendering a burst of old frames
-CONTROL_PROTOCOL = 1  # bumped when the control commands change shape (see control_server)
+CONTROL_PROTOCOL = 2  # bumped when the control commands change shape (see control_server)
+COLOR_MODES = ("Defaults", "Hold", "Random", "Cycle")  # lc::Show::ColorMode order
 # How long a just-booted ceiling stays dark waiting to hear from a panel. Long enough for a
 # panel that is already running to notice and answer (its link retries every RETRY_S = 0.5 s,
 # plus a hello/state round trip), and no longer: with nobody there, the show should start.
+def _hex_srgb(linear):
+    """A linear-light 0-1 RGB colour as #rrggbb for a screen."""
+    r, g, b = (int(round(255 * max(0.0, min(1.0, float(c))) ** (1 / 2.2))) for c in linear)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _palette_icon(colors, width=64, height=12):
+    """A small gradient swatch of a palette's 16 colours."""
+    image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
+    for x in range(width):
+        image.setPixelColor(x, 0, QtGui.QColor(_hex_srgb(colors[x * len(colors) // width])))
+    painter = QtGui.QPainter(image)
+    painter.drawImage(QtCore.QRect(0, 1, width, height - 1), image.copy(0, 0, width, 1))
+    painter.end()
+    return QtGui.QIcon(QtGui.QPixmap.fromImage(image))
+
+
 BOOT_WAIT_S = 1.5
 BOOT_WAIT_GRACE_S = 1.0  # a panel is connected but hasn't spoken yet: give it a moment
 HISTORY_S = 10.0
@@ -159,6 +177,16 @@ class Simulator(QtWidgets.QMainWindow):
             self._set_source(args.source)
         if args.set and self.engine:
             self._apply_param_overrides(args.set)
+        if self.engine and getattr(args, "color_mode", None) is not None:
+            self.color_mode.setCurrentIndex(max(0, min(3, args.color_mode)))
+        if self.engine and getattr(args, "palette", None) is not None:
+            names = [name for name, _ in self.engine.palettes()]
+            chosen = (int(args.palette) if args.palette.isdigit() else
+                      next((k for k, n in enumerate(names) if n.lower() == args.palette.lower()), None))
+            if chosen is None or not 0 <= chosen < len(names):
+                print(f"--palette: no palette '{args.palette}' (have: {', '.join(names)})")
+            else:
+                self._palette_chosen(chosen)
 
         self.apply_timer = QtCore.QTimer(singleShot=True, interval=150)
         self.apply_timer.timeout.connect(self.apply_layout)
@@ -200,6 +228,16 @@ class Simulator(QtWidgets.QMainWindow):
             return self._state()
         if word == "effect":
             return self._command_effect(rest)
+        if word == "trigger":
+            # The effect's manual trigger (panel pad B8): "trigger 1 [velocity]" on press, "trigger 0".
+            parts = rest.split()
+            try:
+                down = float(parts[0]) >= 0.5 if parts else True
+                velocity = float(parts[1]) if len(parts) > 1 else 1.0
+            except ValueError:
+                return f"err bad trigger '{rest}' (want: trigger 1 [velocity] | trigger 0)"
+            self._set_trigger(down, max(0.0, min(1.0, velocity)))
+            return f"ok trigger {1 if down else 0}"
         if word == "save":
             # The panel keeps presets itself; saving live state is the Teensy's job (PANEL_PLAN).
             return "err the simulator has nothing to save to; the Teensy owns 'save'"
@@ -227,7 +265,9 @@ class Simulator(QtWidgets.QMainWindow):
         if not 0 <= index < len(names):
             return f"err no such effect '{which}' (have: {', '.join(names)})"
         self._select_effect(index)
-        return f"ok effect {index} {names[index]}"
+        # Changing effect can change the global palette by itself (random colour mode); report it
+        # so a panel mirroring the ceiling stays right without re-reading the whole state.
+        return f"ok effect {index} {names[index]}\n# report palette {self.engine.color()['palette']}"
 
     def _command_set(self, name, value):
         if name == "strobe":  # the panel's hold-to-strobe (pad A5)
@@ -236,6 +276,22 @@ class Simulator(QtWidgets.QMainWindow):
         if name == "strobe_bpm":  # knob K1, reserved on every page
             self.strobe_bpm.setValue(value)  # the spin box clamps to Show's safety range
             return f"ok strobe_bpm {self.strobe_bpm.value():g}"
+        if name == "palette":  # the panel's keys
+            count = len(self.engine.palettes())
+            index = int(round(value))
+            if not 0 <= index < count:
+                return f"err palette {value:g} out of range 0-{count - 1}"
+            self._palette_chosen(index)
+            return f"ok palette {index}"
+        if name == "color_mode":
+            mode = int(round(value))
+            if not 0 <= mode < len(COLOR_MODES):
+                return f"err color_mode {value:g} out of range 0-{len(COLOR_MODES) - 1}"
+            self.color_mode.setCurrentIndex(mode)
+            return f"ok color_mode {mode}"
+        if name == "color_cycle_s":
+            self.color_cycle.setValue(value)  # the spin box clamps to Show's range
+            return f"ok color_cycle_s {self.color_cycle.value():g}"
         if name == "brightness":
             self.brightness.setValue(int(round(max(0.0, min(1.0, value)) * 100)))
             return f"ok brightness {value:g}"
@@ -281,6 +337,11 @@ class Simulator(QtWidgets.QMainWindow):
         strobe = self.engine.strobe()
         lines.append(f"# value strobe {1 if strobe['on'] else 0}")
         lines.append(f"# value strobe_bpm {strobe['bpm']:g}")
+        color = self.engine.color()
+        lines.append(f"# value palette {color['palette']}")
+        lines.append(f"# value color_mode {color['mode']}")
+        lines.append(f"# value color_cycle_s {color['cycle_s']:g}")
+        lines.append(f"# active_palette {color['active']} {self.palette_names[color['active']]}")
         sound_live = isinstance(self.source, sources.PcAudioSource)
         for name in dsp.PARAM_INFO:
             value = (self.source.processor.params[name] if sound_live
@@ -296,8 +357,12 @@ class Simulator(QtWidgets.QMainWindow):
             return (f"# param {setting} {lo:g} {hi:g} {default:g} {step:g} {value:g} "
                     f"| {unit} | {description}")
 
-        lines = [f"# effect {i} {name} | {description}"
+        extras = self.engine.effect_extras()
+        lines = [f"# effect {i} {name} | {description} | trigger {extras[i]['trigger']} "
+                 f"| palette {extras[i]['signature_palette']}"
                  for i, (name, description) in enumerate(self.effects)]
+        for i, (name, colors) in enumerate(self.engine.palettes()):
+            lines.append(f"# palette {i} {name} | " + " ".join(_hex_srgb(c) for c in colors))
         lines.append(f"# selected {self.effect_combo.currentIndex()} {self.effect_name}")
         for info in self.engine.params():
             lines.append(param(f"fx.{info['name']}", info["min"], info["max"], info["default"],
@@ -309,6 +374,13 @@ class Simulator(QtWidgets.QMainWindow):
                            "Manual strobe overlay: flashes the whole ceiling over the effect"))
         lines.append(param("strobe_bpm", strobe["min_bpm"], strobe["max_bpm"], 128, 4, strobe["bpm"],
                            "BPM", "Strobe rate; clamped for safety by lc::Show"))
+        color = self.engine.color()
+        lines.append(param("palette", 0, len(self.palette_names) - 1, 0, 1, color["palette"], "",
+                           "Global palette (the keys): recolours what is running"))
+        lines.append(param("color_mode", 0, len(COLOR_MODES) - 1, 0, 1, color["mode"], "",
+                           "On effect change: 0 effect defaults, 1 hold, 2 random, 3 cycle"))
+        lines.append(param("color_cycle_s", 5, 600, 30, 5, color["cycle_s"], "s",
+                           "Cycle mode: seconds per palette"))
 
         # Visualizer tuning: only the PC audio source runs that DSP, but values sent to any other
         # source are kept and applied when one is selected, so the panel's sound page still works.
@@ -462,8 +534,46 @@ class Simulator(QtWidgets.QMainWindow):
         row.addStretch(1)
         form.addRow("", strobe_row)
 
+        # Colour (lc::Show): the global palette, what happens on effect change, and what is showing.
+        self.palette_names = []
+        self.palette_combo = QtWidgets.QComboBox()
+        self.palette_combo.setIconSize(QtCore.QSize(64, 12))
+        self.palette_combo.setToolTip("Global palette (the control panel's keys). Choosing one recolours "
+                                      "whatever is running, signature effects included")
+        self.palette_combo.activated.connect(self._palette_chosen)
+        self.color_mode = QtWidgets.QComboBox()
+        self.color_mode.addItems(COLOR_MODES)
+        self.color_mode.setToolTip("What happens on effect change. Defaults: effects with their own palette "
+                                   "use it. Hold: the global palette stays. Random: a new palette each "
+                                   "change. Cycle: the next palette every so many seconds")
+        self.color_mode.currentIndexChanged.connect(self._color_mode_changed)
+        self.color_cycle = QtWidgets.QDoubleSpinBox()
+        self.color_cycle.setRange(5, 600)  # lc::Show kMinCycleS..kMaxCycleS
+        self.color_cycle.setDecimals(0)
+        self.color_cycle.setSingleStep(5)
+        self.color_cycle.setValue(30)
+        self.color_cycle.setSuffix(" s")
+        self.color_cycle.setToolTip("Cycle mode: seconds per palette")
+        self.color_cycle.valueChanged.connect(self._color_cycle_changed)
+        color_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(color_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.palette_combo, 1)
+        row.addWidget(self.color_mode)
+        row.addWidget(self.color_cycle)
+        form.addRow("Colour", color_row)
+        self.active_palette_label = QtWidgets.QLabel()
+        self.active_palette_label.setStyleSheet("color: #888")
+        form.addRow("", self.active_palette_label)
+
         form.addRow("Effect", self.effect_combo)
         form.addRow("", self.effect_description)
+        # The effect's manual trigger (control panel pad B8): held while the mouse is down.
+        self.trigger_button = QtWidgets.QPushButton("Trigger")
+        self.trigger_button.setToolTip("The effect's pad B8 trigger: press and hold like the pad")
+        self.trigger_button.pressed.connect(lambda: self._set_trigger(True, 1.0))
+        self.trigger_button.released.connect(lambda: self._set_trigger(False))
+        form.addRow("Pad B8", self.trigger_button)
         preset_buttons = QtWidgets.QWidget()
         preset_row = QtWidgets.QHBoxLayout(preset_buttons)
         preset_row.setContentsMargins(0, 0, 0, 0)
@@ -709,6 +819,20 @@ class Simulator(QtWidgets.QMainWindow):
         self.effect_combo.addItems(names)
         self.effect_combo.blockSignals(False)
         self.apply_layout()
+        palettes = engine.palettes()
+        chosen = self.palette_combo.currentIndex()
+        self.palette_names = [name for name, _ in palettes]
+        self.palette_combo.blockSignals(True)
+        self.palette_combo.clear()
+        for name, colors in palettes:
+            self.palette_combo.addItem(_palette_icon(colors), name)
+        self.palette_combo.blockSignals(False)
+        # Carry the colour across a hot reload: mode and chosen palette first, so selecting the
+        # effect applies the same rule it did before.
+        engine.set_color_mode(self.color_mode.currentIndex())
+        engine.set_color_cycle_s(self.color_cycle.value())
+        if 0 <= chosen < len(palettes):
+            engine.set_palette(chosen)
         index = names.index(self.effect_name) if self.effect_name in names else 0
         self._select_effect(index)
         engine.set_strobe(self.strobe_check.isChecked())  # carry the strobe across a hot reload
@@ -720,6 +844,38 @@ class Simulator(QtWidgets.QMainWindow):
                                   + (" with warnings" if warnings else ""))
         self.build_errors.setPlainText(warnings)
         self.build_errors.setVisible(bool(warnings))
+
+    def _palette_chosen(self, index):
+        if self.engine:
+            self.engine.set_palette(index)
+            self._refresh_color()
+
+    def _color_mode_changed(self, mode):
+        if self.engine:
+            self.engine.set_color_mode(mode)
+            self._refresh_color()
+
+    def _color_cycle_changed(self, seconds):
+        if self.engine:
+            self.engine.set_color_cycle_s(seconds)
+
+    def _refresh_color(self):
+        """Show the chosen palette in the combo, and what the effect is actually drawing with."""
+        if not self.engine or not self.palette_names:
+            return
+        color = self.engine.color()
+        if self.palette_combo.currentIndex() != color["palette"]:
+            self.palette_combo.blockSignals(True)
+            self.palette_combo.setCurrentIndex(color["palette"])
+            self.palette_combo.blockSignals(False)
+        own = color["active"] != color["palette"]
+        text = f"showing {self.palette_names[color['active']]}" + (" (the effect's own palette)" if own else "")
+        if self.active_palette_label.text() != text:
+            self.active_palette_label.setText(text)
+
+    def _set_trigger(self, down, velocity=1.0):
+        if self.engine:
+            self.engine.set_trigger(down, velocity)
 
     def _strobe_toggled(self, on):
         if self.engine:
@@ -737,6 +893,10 @@ class Simulator(QtWidgets.QMainWindow):
         self.effect_name, description = self.effects[index]
         self.effect_combo.setCurrentIndex(index)
         self.effect_description.setText(description)
+        label = self.engine.effect_extras()[index]["trigger"]
+        self.trigger_button.setText(label or "no trigger")
+        self.trigger_button.setEnabled(bool(label))
+        self._refresh_color()
         memory = self.param_memory[self.effect_name]
         for k, info in enumerate(self.engine.params()):
             if info["name"] in memory:
@@ -994,6 +1154,7 @@ class Simulator(QtWidgets.QMainWindow):
         ]))
 
     def _update_stats(self, watts, line_amps):
+        self._refresh_color()
         lay = self.layout
         n = self.led_count
         per_strip = layouts.leds_per_strip(lay)
@@ -1029,6 +1190,7 @@ class Simulator(QtWidgets.QMainWindow):
             f"audio {self.audio_rate:.0f}/s, screen {self.fps:.0f}/s",
             f"Source  {source}",
             f"Strobe  {'on at %.0f BPM' % self.strobe_bpm.value() if self.strobe_check.isChecked() else 'off'}",
+            f"Colour  {self.active_palette_label.text()}, {self.color_mode.currentText().lower()} mode",
         ]
         if self.control is not None:
             clients = self.control.clients
@@ -1055,6 +1217,8 @@ def main():
     ap.add_argument("--led-fps", type=float, default=0.0, metavar="FPS",
                     help="LED frame rate (default: as fast as the layout's data outputs allow, "
                          f"up to {LED_FPS_CAP:.0f}); audio always runs at its own 86/s")
+    ap.add_argument("--palette", default=None, help="global palette to start with, by index or name")
+    ap.add_argument("--color-mode", type=int, default=None, help="0 effect defaults, 1 hold, 2 random, 3 cycle")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
