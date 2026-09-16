@@ -8,8 +8,8 @@ SpectrumBars::SpectrumBars()
           makeParam("bands_along_y", "0 = bands run left to right, 1 = front to back", 0, 1, 0, 1),
           makeParam("mirror", "1 = bass in the middle, L on one side and R on the other; 0 = L+R, bass at one edge",
                     0, 1, 1, 1),
-          makeParam("hue_start", "Colour of the bass band (0-1 around the colour wheel)", 0, 1, 0.66f),
-          makeParam("hue_span", "How far the colour shifts from bass to treble", 0, 1, 0.66f),
+          makeParam("color_offset", "Where in the palette the bass band's colour sits (0-1)", 0, 1, 0),
+          makeParam("color_span", "How much of the palette the bands cover, bass to treble", 0, 1, 1),
           makeParam("saturation", "0 = white bars, 1 = fully coloured", 0, 1, 0.9f),
           makeParam("softness", "Width of the fade at the end of each bar", 0, 0.5f, 0.15f),
           makeParam("floor", "Dim glow on unlit LEDs so the layout stays visible", 0, 0.3f, 0.02f),
@@ -33,6 +33,8 @@ void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const A
   const bool mirror = p(kMirror) >= 0.5f;
   const float softness = maxf(p(kSoftness), 0.001f);
   const float floorLevel = p(kFloor);
+  const Palette& pal = paletteOf(ctx);
+  const Rgb white{1, 1, 1};
 
   for (size_t i = 0; i < layout.size(); i++) {
     if (nb == 0) {
@@ -55,8 +57,8 @@ void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const A
     float distFromCentre = std::fabs(w - 0.5f) * 2.0f;
     float intensity = clamp01((level - distFromCentre) / softness);
     float bandFrac = nb > 1 ? static_cast<float>(band) / (nb - 1) : 0.0f;
-    float hue = p(kHueStart) - p(kHueSpan) * bandFrac;
-    out[i] = hsv(hue, p(kSaturation), floorLevel + (1.0f - floorLevel) * intensity);
+    const Rgb color = mixRgb(white, pal.cycle(p(kColorOffset) + p(kColorSpan) * bandFrac), p(kSaturation));
+    out[i] = color * (floorLevel + (1.0f - floorLevel) * intensity);
   }
 }
 

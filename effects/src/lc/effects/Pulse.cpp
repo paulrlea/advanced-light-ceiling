@@ -9,8 +9,9 @@ Pulse::Pulse()
           makeParam("base", "Brightness that follows overall loudness", 0, 1, 0.5f),
           makeParam("flash", "Extra brightness added on each hit", 0, 1, 0.5f),
           makeParam("flash_decay_s", "How quickly a flash fades", 0.02f, 2, 0.25f),
-          makeParam("hue", "Base colour (0-1 around the colour wheel)", 0, 1, 0.08f),
-          makeParam("hue_swing", "How far colour shifts toward blue when treble outweighs bass", 0, 0.5f, 0.25f),
+          makeParam("position", "Where in the palette the colour sits (0-1)", 0, 1, 0.2f),
+          makeParam("color_swing", "How far the colour moves along the palette when treble outweighs bass", 0,
+                    0.5f, 0.25f),
           makeParam("edge_fade", "0 = even across the ceiling, 1 = dark at the edges", 0, 1, 0.4f),
       } {}
 
@@ -37,13 +38,16 @@ void Pulse::render(const Layout& layout, const AudioFrame& audio, const AudioFea
   // the Teensy runs ~86 frames/s, the simulator whatever the PC manages.
   flash_ *= std::exp(-ctx.dtS / p(kFlashDecay));
   if (features.onset) flash_ = maxf(flash_, features.onsetStrength);
+  // The manual trigger: one frame with triggerPressed per press of the pad.
+  if (ctx.triggerPressed) flash_ = maxf(flash_, ctx.triggerVelocity / maxf(p(kFlash), 0.2f));
 
   // LEDs are linear in light and eyes are not: squaring makes the loudness response
   // look proportional instead of washed out at low levels.
   const float loud = features.level * features.level;
   const float brightness = clamp01(p(kBase) * loud * 2.0f + p(kFlash) * flash_);
-  const float hue = p(kHue) + p(kHueSwing) * clampf(features.treble - features.bass + 0.5f, 0, 1);
-  const Rgb color = hsv(hue, 0.8f, 1.0f);
+  // Colours come from the palette (paletteOf), so the panel's colour keys recolour the effect.
+  const float position = p(kPosition) + p(kSwing) * clampf(features.treble - features.bass + 0.5f, 0, 1);
+  const Rgb color = paletteOf(ctx).cycle(position);
 
   const float fade = p(kEdgeFade);
   for (size_t i = 0; i < layout.size(); i++) {

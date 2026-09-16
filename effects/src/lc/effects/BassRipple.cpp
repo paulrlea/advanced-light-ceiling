@@ -10,7 +10,7 @@ BassRipple::BassRipple()
           makeParam("speed_cm_s", "How fast rings expand", 20, 600, 150),
           makeParam("width_cm", "Thickness of each ring", 2, 150, 25),
           makeParam("decay_s", "How long a ring stays bright", 0.1f, 5, 1.2f),
-          makeParam("hue_step", "Colour change between consecutive rings", 0, 0.5f, 0.12f),
+          makeParam("color_step", "How far along the palette each new ring moves", 0, 0.5f, 0.12f),
           makeParam("background", "Brightness of the mid-band colour wash", 0, 0.5f, 0.05f),
           makeParam("random_origin", "0 = rings start at the centre, 1 = at random spots", 0, 1, 0, 1),
       } {
@@ -21,6 +21,8 @@ void BassRipple::begin(const Layout& layout) {
   (void)layout;
   for (Ring& ring : rings_) ring.active = false;
   lastSpawn_ = -1e9;
+  color_ = 0;
+  rng_ = 0x9E3779B9u;  // same sequence on every selection
 }
 
 float BassRipple::random01() {
@@ -45,8 +47,9 @@ void BassRipple::spawn(const Layout& layout, double now, float strength) {
   slot->y = layout.minY() + layout.height() * (randomOrigin ? random01() : 0.5f);
   slot->born = now;
   slot->strength = clamp01(strength);
-  hue_ += p(kHueStep);
-  slot->hue = hue_;
+  color_ += p(kColorStep);
+  if (color_ > 64.0f) color_ -= 64.0f;
+  slot->color = color_;
   slot->active = true;
   lastSpawn_ = now;
 }
@@ -56,8 +59,10 @@ void BassRipple::render(const Layout& layout, const AudioFrame& audio, const Aud
   (void)audio;
   // Uses bassRise directly (not features.bassHit) so the threshold stays adjustable per effect.
   if (features.bassRise > p(kThreshold) && ctx.timeS - lastSpawn_ > 0.12) spawn(layout, ctx.timeS, features.bass);
+  if (ctx.triggerPressed) spawn(layout, ctx.timeS, 0.5f + 0.5f * ctx.triggerVelocity);
 
-  Rgb wash = hsv(hue_ + 0.5f, 0.6f, p(kBackground) * features.mid);
+  const Palette& pal = paletteOf(ctx);
+  Rgb wash = pal.cycle(color_ + 0.5f) * (p(kBackground) * features.mid);
   for (size_t i = 0; i < layout.size(); i++) out[i] = wash;
 
   const float width = p(kWidth);
@@ -71,7 +76,7 @@ void BassRipple::render(const Layout& layout, const AudioFrame& audio, const Aud
       ring.active = false;
       continue;
     }
-    Rgb color = hsv(ring.hue, 0.85f, 1.0f);
+    Rgb color = pal.cycle(ring.color);
     for (size_t i = 0; i < layout.size(); i++) {
       float dx = layout[i].x - ring.x, dy = layout[i].y - ring.y;
       float z = (std::sqrt(dx * dx + dy * dy) - radius) / width;

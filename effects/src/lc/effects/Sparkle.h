@@ -5,7 +5,8 @@
 namespace lc {
 
 // Short twinkles at random LEDs. Treble energy keeps a steady stream of them coming,
-// onsets throw in a burst, and each one fades out over fade_s.
+// onsets throw in a burst, and each one fades out over fade_s. The pad throws a burst by hand,
+// and holding it keeps a shower going.
 class Sparkle : public Effect {
  public:
   Sparkle();
@@ -13,19 +14,20 @@ class Sparkle : public Effect {
   const char* description() const override {
     return "Random twinkles across the ceiling; treble and hits spawn more, each fades out.";
   }
+  const char* triggerLabel() const override { return "Burst"; }
   void begin(const Layout& layout) override;
   void render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
               const RenderContext& ctx, Rgb* out) override;
 
  private:
   // Parameter indices; the order must match the params_ initializer in Sparkle.cpp.
-  enum { kRate, kBurst, kFade, kSize, kHue, kCount };
+  enum { kRate, kBurst, kFade, kSize, kColorSpread, kPaleness, kCount };
   Param params_[kCount];
 
   struct Spark {
     float x, y;
     double born;
-    float strength, hue;
+    float strength, color;  // color: palette position
     bool active;
   };
   static constexpr int kMaxSparks = 96;

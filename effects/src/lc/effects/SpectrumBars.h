@@ -19,7 +19,7 @@ class SpectrumBars : public Effect {
               const RenderContext& ctx, Rgb* out) override;
 
  private:
-  enum { kAxis, kMirror, kHueStart, kHueSpan, kSaturation, kSoftness, kFloor, kNorm, kNormTime, kCount };
+  enum { kAxis, kMirror, kColorOffset, kColorSpan, kSaturation, kSoftness, kFloor, kNorm, kNormTime, kCount };
   Param params_[kCount];
   BandNormalizer normalizer_;
 };

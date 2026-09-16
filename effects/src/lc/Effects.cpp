@@ -21,27 +21,37 @@
 namespace lc {
 
 namespace {
-SpectrumBars spectrumBars;
-BassRipple bassRipple;
-Pulse pulse;
-WiringTest wiringTest;
-Sparkle sparkle;
 Solid solid;
-Rain rain;
-Fire fire;
-Waterfall waterfall;
-StereoCollide stereoCollide;
-BeatTiles beatTiles;
 Aurora aurora;
 Lava lava;
 RainbowFlow rainbowFlow;
+Rain rain;
+Fire fire;
+Pulse pulse;
+Sparkle sparkle;
+SpectrumBars spectrumBars;
+Waterfall waterfall;
+StereoCollide stereoCollide;
+BeatTiles beatTiles;
+BassRipple bassRipple;
 Chase chase;
 Tunnel tunnel;
 BuildDrop buildDrop;
+WiringTest wiringTest;
 
-// Menu order in the simulator and effect numbers on the Teensy: append new effects at the end
-// so existing numbers don't change.
-Effect* const kEffects[] = {&spectrumBars, &bassRipple, &pulse, &wiringTest, &sparkle, &solid, &rain, &fire, &waterfall, &stereoCollide, &beatTiles, &aurora, &lava, &rainbowFlow, &chase, &tunnel, &buildDrop};
+// Menu order in the simulator, effect numbers on the Teensy, and the control panel's bank A pads
+// (six per page). Grouped by energy, one page each; the wiring test goes last.
+//
+// Set 2026-09-16, before any LED firmware used the numbers. From now on append new effects at the
+// end so existing numbers (and the pads the DJ has learned) don't change.
+Effect* const kEffects[] = {
+    // Page 1: warm-up, cool-down and house lights
+    &solid, &aurora, &lava, &rainbowFlow, &rain, &fire,
+    // Page 2: groove
+    &pulse, &sparkle, &spectrumBars, &waterfall, &stereoCollide, &beatTiles,
+    // Page 3: peak time, then diagnostics
+    &bassRipple, &chase, &tunnel, &buildDrop, &wiringTest,
+};
 }  // namespace
 
 uint8_t effectCount() { return sizeof(kEffects) / sizeof(kEffects[0]); }
