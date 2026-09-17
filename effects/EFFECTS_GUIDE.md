@@ -309,13 +309,16 @@ panel puts it on pad B8 and sends press and release. Read it in `render()`:
 
 ## Performance (the Teensy is the limit)
 - **Budget:** LED frames run at up to ~258/s with 5 outputs, so a frame is about 3.9 ms, shared
-  with the audio processing (~0.65 ms per 11.6 ms audio frame) and LED output. Aim for **under
-  ~1 ms per effect for 600 LEDs** (an estimate: nothing has been timed on the board yet, and the LED
-  firmware that decides what an overrun does doesn't exist yet).
-- **The simulator's timing isn't the Teensy's:** effects take 13–34 µs on this PC (shown by
-  `effect_check.py`); the Teensy (600 MHz Cortex-M7) is several times slower. Flashing
-  `effects/examples/CompileCheck` prints each effect's time per frame on the real board, but it
-  replaces the Visualizer sketch until reflashed, and that mode hasn't been run on hardware yet.
+  with the audio processing (0.65 ms per 11.6 ms audio frame) and LED output. Aim for **under
+  ~1 ms per frame for 600 LEDs, including bursts** (the LED firmware that decides what an overrun
+  does doesn't exist yet).
+- **Measured on the board** (`effects/benchmark_teensy41.txt`, 2026-09-16, 600 LEDs): 110–780 µs
+  average per frame. Slowest: Sparkle (avg 776, bursts to 1974 µs), Bass ripple (769/993),
+  Aurora (717/777), Stereo collide (586/730). Cost scales about linearly with LED count.
+- **The simulator's timing isn't the Teensy's:** the board is roughly 20–50× slower than this PC
+  (`effect_check.py`'s render time). To time on the board, flash `effects/examples/Benchmark` and
+  run `python tools/benchmark.py --out effects/benchmark_teensy41.txt` (synthetic audio, no audio
+  board needed; replaces the Visualizer sketch until reflashed).
 - **In `render()`:**
   - Precompute per-LED values in `begin()`.
   - Avoid `sqrt`/`exp`/`pow` per LED per frame when a lookup or a per-frame constant will do.

@@ -14,7 +14,8 @@ Visualizer/     main sketch: 32 log bands, noise gate, smoothing, AGC, normaliza
 effects/        portable C++17 LED layout + effects library (Arduino library layout),
                 shared by future Teensy LED firmware and the simulator
   EFFECTS_GUIDE.md  how to write an effect (start here to design effects)
-  examples/CompileCheck/  sketch for the Teensy compile check (and on-board effect timing)
+  examples/CompileCheck/  sketch for the Teensy compile check
+  examples/Benchmark/  on-board effect timing with synthetic audio (tools/benchmark.py runs it)
 sim/
   simulator.py  LED ceiling simulator: layouts, diffuser model, effects, power/timing numbers
   native.py     builds effects/ into a DLL with g++ and wraps its C API (hot reload)
@@ -320,8 +321,27 @@ Run from the repo root:
 arduino-cli compile --fqbn teensy:avr:teensy41 --library effects --warnings all effects/examples/CompileCheck
 ```
 
-It should end with the Teensy memory usage and no warnings. If flashed, the sketch also prints each
-effect's time per frame on the board (replaces the Visualizer until reflashed; not yet run on hardware).
+It should end with the Teensy memory usage and no warnings.
+
+**Effect timing on the board:** `effects/examples/Benchmark` generates a synthetic 150 BPM track on
+the Teensy, runs it through the Visualizer's FFT and band processing and `lc::Show` on the real
+two clocks (audio 86/s, LED frames 258/s), holds the pad B8 trigger for part of each run, and times
+every effect. No audio board needed. It replaces the Visualizer sketch until reflashed.
+
+```powershell
+arduino-cli compile --upload --fqbn teensy:avr:teensy41 --library effects effects/examples/Benchmark
+python tools/benchmark.py --out effects/benchmark_teensy41.txt
+```
+
+Measured 2026-09-16 (`effects/benchmark_teensy41.txt`; LED data output not included):
+
+| Layout | Effect render, avg per frame | Slowest frame (render + audio due on it) | Frame period |
+|---|---|---|---|
+| 600 LEDs (default, 10 × 2 m) | 110–780 µs (Kick rush fastest; Sparkle, Bass ripple, Aurora slowest) | 2.6 ms (Sparkle burst) | 3.88 ms |
+| 1200 LEDs (20 × 2 m) | 220–2140 µs | 4.3 ms (Sparkle burst: would miss a frame) | 3.88 ms |
+
+Audio processing measured 639 µs per audio frame (matching the Visualizer's own 0.65 ms), and the
+effects' shared analyzer 5 µs.
 
 **Calibration against real music** (`calibration/`, `sim/calibrate.py`): segments of real tracks,
 imported through `sim/dsp.py` into band levels plus reference kick and beat labels taken from the raw
@@ -561,7 +581,6 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator, and
   the panel's command contract above. Two clocks: call `Show::pushAudio()` whenever `bandOut` is
   ready, and `Show::render()` + `leds.show()` whenever the previous frame has finished sending.
-- **Effect design next steps:** run `effects/examples/CompileCheck` on the board to get real effect
-  timings; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
+- **Effect design next steps:** make Sparkle's bursts cheaper before going past ~900 LEDs; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
   drop / injection points, and showing the Teensy's actual LED output for comparison.

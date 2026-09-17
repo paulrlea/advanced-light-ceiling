@@ -1,0 +1,50 @@
+# Benchmark  CPU 600000000 Hz  effects 19  synthetic 150 BPM
+# select = selectEffect incl. begin(); avg/p99/max = Show::render per LED frame;
+# worst = slowest LED frame incl. the audio frames due on it; load = avg render / frame period
+# layout: default (10 x 2 m at 30/m), 600 LEDs, 258 LED frames/s (3876 us per frame), 12.0 s per effect
+# effect            select   avg_us   p99_us   max_us worst_us  load%  kicks onsets
+  Solid                 67      170      173      173      826    4.4     30     30
+  Aurora                19      717      776      777     1427   18.5     30     30
+  Lava                  18      498      501      502     1155   12.9     30     30
+  Rainbow flow          51      166      210      211      862    4.3     30     30
+  Rain                  18      158      260      264      912    4.1     30     30
+  Fire                  22      241      283      284      937    6.2     30     30
+  Pulse                 64      113      114      115      768    2.9     30     30
+  Sparkle                1      776     1920     1974     2629   20.0     30     30
+  Spectrum bars          0      347      348      348     1004    9.0     30     30
+  Waterfall             22      312      325      326      981    8.1     30     30
+  Stereo collide        41      586      722      730     1377   15.1     30     30
+  Beat tiles            48      158      168      169      825    4.1     30     30
+  Bass ripple            0      769      990      993     1649   19.8     30     30
+  Chase                 28      211      215      215      873    5.4     30     30
+  Tunnel                99      258      290      291      947    6.6     30     30
+  Build & drop          97      258      374      385     1040    6.7     30     30
+  Kick rush             19      110      126      126      779    2.9     30     30
+  Bounce roll           83      326      453      465     1123    8.4     30     30
+  Wiring test            0      200      205      205      864    5.2     30     30
+# audio per frame (86/s): dsp avg 639 us max 655 us | analyzer (pushAudio) avg 5 us max 6 us
+# audio CPU share: 5.6% | slowest single render: Sparkle 1974 us of 3876 us
+# layout: double (20 x 2 m at 30/m), 1200 LEDs, 258 LED frames/s (3876 us per frame), 12.0 s per effect
+# effect            select   avg_us   p99_us   max_us worst_us  load%  kicks onsets
+  Solid                150      339      344      344     1005    8.8     30     30
+  Aurora                51     1432     1551     1553     2210   37.0     30     30
+  Lava                  56      982      988      988     1648   25.3     30     30
+  Rainbow flow         122      331      418      426     1078    8.5     30     30
+  Rain                  50      262      362      365     1020    6.8     30     30
+  Fire                  54      485      569      571     1229   12.5     30     30
+  Pulse                142      224      226      227      887    5.8     30     30
+  Sparkle                1     2135     3612     3630     4281   55.1     30     30
+  Spectrum bars          0      702      703      704     1363   18.1     30     30
+  Waterfall             48      621      646      648     1306   16.0     30     30
+  Stereo collide        97     1170     1441     1461     2113   30.2     30     30
+  Beat tiles           112      296      308      309      970    7.6     30     30
+  Bass ripple            0     1629     1920     1936     2596   42.0     30     30
+  Chase                 65      382      386      386     1046    9.9     30     30
+  Tunnel               210      514      577      579     1237   13.3     30     30
+  Build & drop         209      510      739      751     1413   13.2     30     30
+  Kick rush             49      220      251      251      908    5.7     30     30
+  Bounce roll          180      652      899      918     1579   16.8     30     30
+  Wiring test            0      404      410      424     1077   10.4     30     30
+# audio per frame (86/s): dsp avg 648 us max 657 us | analyzer (pushAudio) avg 5 us max 6 us
+# audio CPU share: 5.6% | slowest single render: Sparkle 3630 us of 3876 us
+# done
