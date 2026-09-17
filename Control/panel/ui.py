@@ -464,6 +464,23 @@ class MessageLane(Section):
         fill(p, QtCore.QRectF(0, 0, self.width(), s(2)), "RULE")
         h = self.height()
         pad = s(16)
+        exiting = m.exit_progress()
+        if exiting is not None:                 # the exit chord is held: count it down
+            fill(p, QtCore.QRectF(pad, (h - s(8)) / 2, s(8), s(8)), "RESERVED")
+            label = "HOLD TO EXIT THE PANEL"
+            label_font = font(11.5, 700, 0.06)
+            w = QtGui.QFontMetrics(label_font).horizontalAdvance(label) + s(12)
+            text(p, QtCore.QRectF(pad + s(14), 0, w, h), label, "INK", label_font)
+            bar = QtCore.QRectF(pad + s(14) + w, (h - s(6)) / 2,
+                                self.width() - pad * 2 - s(14) - w - s(46), s(6))
+            fill(p, bar, "TRACK")
+            done = QtCore.QRectF(bar)
+            done.setWidth(bar.width() * exiting)
+            fill(p, done, "RESERVED")
+            left = model_mod.EXIT_HOLD_S * (1 - exiting)
+            text(p, QtCore.QRectF(bar.right() + s(8), 0, s(40), h), f"{left:.1f} s",
+                 "RESERVED", font(11, 700))
+            return
         remaining = m.arm_remaining()
         fresh = m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S
         if remaining is None and not fresh:
@@ -704,8 +721,13 @@ class PanelWindow(QtWidgets.QWidget):
         self._dirty.clear()
 
     def _refresh(self):
-        """Slow tick: status text, the highlight fading, and the arming countdown."""
+        """Slow tick: status text, the highlight fading, and the arming and exit countdowns."""
         m = self.model
+        if m.exit_progress() is not None:
+            self.lane.update()
+            if m.exit_due():
+                self.close()                    # exit code 0: the kiosk drops to a shell
+                return
         state = (getattr(self.link, "status", ""), self.midi_status()[1], m.page, m.knob_bank,
                  m.effect_index)
         if state != self._header_state:

@@ -26,6 +26,10 @@ KNOB_PAGE_PAD = 6                   # cycles the knobs through effect / sound / 
 NEXT_PAGE_PAD = 7                   # paging; else the effect's trigger; else a third preset slot
 PRESET_SLOTS = 3                    # the two fixed slots plus pad B8 when it is free
 HOLD_S = 1.0                        # press longer than this to save instead of recall
+# Quit the panel: hold bank B pads 5 and 6 together. A chord, not a tap sequence, because those
+# pads recall presets when tapped; pads pressed as part of the chord do nothing else.
+EXIT_CHORD = (("B", 4), ("B", 5))
+EXIT_HOLD_S = 2.0
 RESTART_MARGIN_S = 2.0              # uptime difference that counts as 'one of us just restarted'
 
 # Bank A: pad 5 is the hold-to-strobe, pad 8 pages, so effects take the other six.
@@ -166,6 +170,8 @@ class Model:
         self.message_at = 0.0
         self._armed = {"left": True, "right": True}
         self._pad_down_at = {}
+        self._chord_pads = set()        # pads pressed as part of the exit chord: no other action
+        self.exit_since = None          # when the exit chord was completed and started holding
         self._boost_base = None
         self._listeners = []
         self._load_preset_names()
@@ -320,6 +326,12 @@ class Model:
         if event.pressed:
             self.pads_down.add(key)
             self._pad_down_at[key] = time.monotonic()
+            if all(pad in self.pads_down for pad in EXIT_CHORD):
+                self._chord_pads.update(EXIT_CHORD)
+                self.exit_since = time.monotonic()
+                self.message = f"hold to exit the panel ({EXIT_HOLD_S:.0f} s)"
+                self._emit("pads")
+                return
             if event.bank == "A" and event.index == STROBE_PAD:
                 self._strobe(True)
             elif trigger_pad:
@@ -328,6 +340,13 @@ class Model:
             return
         self.pads_down.discard(key)
         held = time.monotonic() - self._pad_down_at.get(key, time.monotonic())
+        if key in self._chord_pads:
+            self._chord_pads.discard(key)
+            if self.exit_since is not None:
+                self.exit_since = None
+                self.message = "exit cancelled"
+            self._emit("pads")
+            return
         if event.bank == "A" and event.index == STROBE_PAD:
             self._strobe(False)
             self._emit("pads")
@@ -341,6 +360,16 @@ class Model:
         else:
             self._bank_b(event.index, held)
         self._emit("pads")
+
+    def exit_progress(self):
+        """0-1 while the exit chord is held, or None."""
+        if self.exit_since is None:
+            return None
+        return min(1.0, (time.monotonic() - self.exit_since) / EXIT_HOLD_S)
+
+    def exit_due(self):
+        """True once the exit chord has been held long enough. The UI's tick polls this."""
+        return self.exit_since is not None and self.exit_progress() >= 1.0
 
     def _strobe(self, on):
         """Pad A5 is a hold-to-strobe, live on every page and every effect."""

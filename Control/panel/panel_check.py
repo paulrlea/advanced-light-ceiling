@@ -221,6 +221,21 @@ def test_model():
         check("CC and PROG pads arm then commit", model.effect.name == model.effects[1].name,
               model.effect.name)
 
+        # Exit chord: hold pads B5 + B6 together. The chord must never recall or save a preset.
+        sent_before = len(link.log)
+        feed(messages_for("note_on", channel=9, note=36, velocity=100))     # B5
+        feed(messages_for("note_on", channel=9, note=37, velocity=100))     # B6
+        check("B5+B6 together starts the exit hold", model.exit_progress() is not None)
+        model.exit_since -= model_mod.EXIT_HOLD_S                            # pretend it was held
+        check("held long enough, exit is due", model.exit_due())
+        feed(messages_for("note_off", channel=9, note=36, velocity=0))
+        feed(messages_for("note_off", channel=9, note=37, velocity=0))
+        check("the chord recalled and saved nothing",
+              len(link.log) == sent_before and "preset" not in model.message, model.message)
+        check("letting go cancels a pending exit", model.exit_progress() is None)
+        tap(36)
+        check("a lone B5 tap is still a preset recall", "preset" in model.message, model.message)
+
 
 def main():
     test_capture()
