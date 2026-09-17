@@ -221,6 +221,17 @@ def test_model():
         check("CC and PROG pads arm then commit", model.effect.name == model.effects[1].name,
               model.effect.name)
 
+        # Every parameter the panel can show has a hand-written label (labels.py), not a fallback.
+        import labels
+        names = [st.name for e in model.effects for st in e.settings] + \
+                [st.name for st in model.sound + model.globals]
+        unlabelled = labels.missing(names)
+        check("every parameter has a label in labels.py", not unlabelled,
+              "add: " + ", ".join(unlabelled) if unlabelled else f"{len(set(names))} parameters")
+        check("units come from the name", labels.unit_for("speed_cm_s") == "cm/s"
+              and labels.label_for("speed_cm_s") == "Speed"
+              and model.setting("strobe_bpm", "global").display_unit == "BPM")
+
         # Exit chord: hold pads B5 + B6 together. The chord must never recall or save a preset.
         sent_before = len(link.log)
         feed(messages_for("note_on", channel=9, note=36, velocity=100))     # B5

@@ -238,8 +238,11 @@ physical control the operator gets:
   with when it fits. Four on/off settings fit the pads.
 - **An effect with a trigger must fit one group** (7 knobs, 4 on/off): pad B8 is the trigger, and
   it is also the pad that pages. `gen_catalog.py` warns when an effect breaks this.
-- **Keep names short:** they are drawn at 12.5 px next to the value, and shrink to fit past about
-  17 characters.
+- **Give each parameter a label:** the panel doesn't show `speed_cm_s`, it shows "Speed" with the
+  unit (`cm/s`) read off the name's suffix. Add the plain-English name to
+  `Control/panel/labels.py`; `panel_check.py` fails until you do. Keep labels to about two short
+  words: the panel picks one text size for all eight knobs, the largest at which every label on the
+  page fits in two lines, so one long label makes the whole page smaller.
 - **After changing an effect's look, regenerate the panel's catalog and preview still:**
   `python Control/panel/gen_catalog.py`. It re-reads every effect, range and description, and
   re-renders the still frame the panel shows before an effect goes live.

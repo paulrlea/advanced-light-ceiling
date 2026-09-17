@@ -87,6 +87,40 @@ def text_fit(p, rect, string, colour, px, weight=400, tracking=0.0, floor=0.72, 
     text(p, rect, string, colour, font(size, weight, tracking), **kw)
 
 
+# Type sizes shared by every cell of a kind, so the eight knobs (and the sixteen pads) always agree.
+# PanelWindow._refit picks each one as the largest size at which *every* current label fits, so
+# the text grows into whatever room the screen has instead of each cell shrinking on its own.
+_fit = {"knob_name": 12.5, "knob_name_lines": 1, "knob_desc": 11.0, "pad_label": 14.5}
+
+
+def wrapped_height(string, px, weight, width):
+    """Height of `string` word-wrapped into `width`, or None if one word alone is wider."""
+    metrics = QtGui.QFontMetrics(font(px, weight))
+    if any(metrics.horizontalAdvance(word) > width for word in string.split()):
+        return None
+    return metrics.boundingRect(QtCore.QRect(0, 0, max(1, int(width)), 100000),
+                                int(QtCore.Qt.TextFlag.TextWordWrap), string).height()
+
+
+def line_height(px, weight):
+    return QtGui.QFontMetrics(font(px, weight)).lineSpacing()
+
+
+def largest_size(texts, base, top, weight, width, height=None, max_lines=None):
+    """The largest size in [0.75 x base, top], in 720p pixels, at which every text wraps into
+    `width` within `height` pixels and/or `max_lines` lines."""
+    size = top
+    while size > base * 0.75:
+        room = height if height is not None else float("inf")
+        if max_lines is not None:
+            room = min(room, max_lines * line_height(size, weight) + 1)
+        if all((h := wrapped_height(t, size, weight, width)) is not None and h <= room
+               for t in texts):
+            return size
+        size -= 0.5
+    return base * 0.75
+
+
 def fill(p, rect, colour):
     p.fillRect(rect, COLOR[colour] if isinstance(colour, str) else colour)
 
@@ -205,6 +239,12 @@ class BankCaption(Section):
         fill(p, QtCore.QRectF(s(16), h - s(4), self.width() - s(32), s(2)), self.colour)
 
 
+PAD_NUMBER_H = 14       # pad number row, 720p pixels
+PAD_STATE_H = 14        # state line (ON, EMPTY, HOLD · 128)
+KNOB_PAD = 12
+KNOB_RING = 44
+
+
 class PadGrid(Section):
     """Eight pads, hardware order: 5-8 on the top row, 1-4 below."""
 
@@ -247,31 +287,24 @@ class PadGrid(Section):
         inner = rect.adjusted(s(9), s(6), -s(9), -s(6))
         text(p, QtCore.QRectF(inner.x(), inner.y(), inner.width(), s(13)), str(slot + 1),
              num_c, font(10, 700, 0.1))
-        state_h = s(13) if state else 0.0
+        state_h = s(PAD_STATE_H)
         if state:
             text_fit(p, QtCore.QRectF(inner.x(), inner.bottom() - state_h, inner.width(), state_h),
                      state, state_c, 11, 700, 0.08, floor=0.8)
+        # The label wraps onto a second line at the size every pad shares (_fit), bottom-aligned
+        # just above the state line so labels of one and two lines sit on the same baseline.
         label = label or "—"
-        one_line = QtCore.QRectF(inner.x(), inner.bottom() - state_h - s(20), inner.width(), s(18))
-        if QtGui.QFontMetrics(font(14.5 * 0.85, 700)).horizontalAdvance(label) <= inner.width():
-            text_fit(p, one_line, label, label_c, 14.5, 700, floor=0.85)
+        px = _fit["pad_label"]
+        area = QtCore.QRectF(inner.x(), inner.y() + s(PAD_NUMBER_H), inner.width(),
+                             inner.height() - s(PAD_NUMBER_H) - state_h)
+        if wrapped_height(label, px, 700, area.width()) is None:
+            text_fit(p, QtCore.QRectF(area.x(), area.bottom() - s(20), area.width(), s(20)),
+                     label, label_c, px, 700)       # one unbreakable word: shrink it instead
             return
-        # Too long for one line even slightly shrunk: wrap it onto two, breaking snake_case at the
-        # underscores, if the pad is tall enough; otherwise shrink as before.
-        two_lines_h = s(36)
-        top_limit = inner.y() + s(14)                   # just under the pad number
-        if inner.bottom() - state_h - two_lines_h < top_limit:
-            text_fit(p, one_line, label, label_c, 14.5, 700)
-            return
-        wrap_font = font(13, 700)
-        rect = QtCore.QRectF(inner.x(), inner.bottom() - state_h - two_lines_h - s(2),
-                             inner.width(), two_lines_h)
-        p.setFont(wrap_font)
+        p.setFont(font(px, 700))
         p.setPen(COLOR[label_c] if isinstance(label_c, str) else label_c)
-        # The zero-width spaces let word wrap break snake_case names after an underscore.
-        p.drawText(rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignBottom
-                             | QtCore.Qt.TextFlag.TextWordWrap),
-                   label.replace("_", "_\u200b"))
+        p.drawText(area, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignBottom
+                             | QtCore.Qt.TextFlag.TextWordWrap), label)
 
 
 class KnobCell(Section):
@@ -297,21 +330,25 @@ class KnobCell(Section):
             p.setPen(QtGui.QPen(COLOR["DIM"], s(2)))
             p.drawRect(self.rect().adjusted(int(s(1)), int(s(1)), int(-s(3)), int(-s(3))))
 
-        pad = s(12)
+        pad = s(KNOB_PAD)
         inner_w = self.width() - 2 * pad - s(2)
         tag_font = font(10, 700, 0.12)
         tag = f"K{self.index + 1}"
-        tag_w = QtGui.QFontMetrics(tag_font).horizontalAdvance(tag) + s(8)
-        text(p, QtCore.QRectF(pad, pad, tag_w, s(18)), tag, "DIM", tag_font)
-        name_colour = "RESERVED" if reserved else ("INK" if hot else "INK")
-        name = setting.name if setting else "—"
-        # 18 px tall, not 14: DejaVu draws "_" low enough that a shorter box clipped it, and
-        # strobe_bpm read as "strobe bpm".
-        text_fit(p, QtCore.QRectF(pad + tag_w, pad, inner_w - tag_w, s(18)), name,
-                 name_colour if setting else "EMPTY", 12.5, 600)
+        tag_w = QtGui.QFontMetrics(tag_font).horizontalAdvance("K8") + s(8)
+        name_px, name_lines = _fit["knob_name"], _fit["knob_name_lines"]
+        name_lh = line_height(name_px, 600)
+        text(p, QtCore.QRectF(pad, pad, tag_w, name_lh), tag, "DIM", tag_font)
+        name_colour = "RESERVED" if reserved else "INK"
+        name_rect = QtCore.QRectF(pad + tag_w, pad, inner_w - tag_w, name_lh * name_lines)
+        p.setFont(font(name_px, 600))
+        p.setPen(COLOR[name_colour] if setting else COLOR["EMPTY"])
+        p.drawText(name_rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
+                                  | QtCore.Qt.TextFlag.TextWordWrap),
+                   setting.label if setting else "—")
 
+        # Every cell reserves the same name height, so rings and values line up across the grid.
         ring_colour = "RESERVED" if reserved else ("A_RED" if hot else "RING")
-        ring = QtCore.QRectF(pad, pad + s(22), s(44), s(44))
+        ring = QtCore.QRectF(pad, name_rect.bottom() + s(8), s(KNOB_RING), s(KNOB_RING))
         p.setPen(QtGui.QPen(COLOR["TRACK"], s(4.5), c=QtCore.Qt.PenCapStyle.FlatCap))
         p.drawArc(ring, 0, 360 * 16)
         if setting is not None and setting.fraction() > 0:
@@ -324,19 +361,23 @@ class KnobCell(Section):
             text(p, value_rect, "—", "EMPTY", font(28, 800))
             return
         number, unit = self._split(setting)
-        text(p, value_rect, number, "A_RED" if hot else "INK", font(28, 800))
+        text_fit(p, value_rect, number, "A_RED" if hot else "INK", 28, 800, floor=0.7)
         if unit:
             text(p, QtCore.QRectF(value_x, ring.y() + s(30), value_rect.width(), s(13)),
                  unit, "RESERVED" if reserved else "DIM", font(10.5, 600, 0.1))
 
-        desc = ("Manual strobe rate. K1 is reserved on every page." if reserved
-                else setting.description)
         desc_rect = QtCore.QRectF(pad, ring.bottom() + s(10), inner_w,
                                   self.height() - ring.bottom() - s(12))
-        p.setFont(font(11, 400))
+        p.setFont(font(_fit["knob_desc"], 400))
         p.setPen(COLOR["DESC"])
         p.drawText(desc_rect, int(QtCore.Qt.AlignmentFlag.AlignTop |
-                                  QtCore.Qt.TextFlag.TextWordWrap), desc)
+                                  QtCore.Qt.TextFlag.TextWordWrap), self.describe(setting))
+
+    @staticmethod
+    def describe(setting):
+        if setting.name == model_mod.RESERVED_KNOB:
+            return "Manual strobe rate. K1 is reserved on every page."
+        return setting.description
 
     @staticmethod
     def _split(setting):
@@ -344,8 +385,8 @@ class KnobCell(Section):
         if setting.is_toggle:
             return ("ON" if setting.value >= 0.5 else "OFF"), ""
         if setting.step >= 1 and float(setting.value).is_integer():
-            return f"{int(setting.value)}", setting.unit
-        return f"{setting.value:.2f}", setting.unit
+            return f"{int(setting.value)}", setting.display_unit
+        return f"{setting.value:.2f}", setting.display_unit
 
 
 class ReservedBlock(Section):
@@ -674,6 +715,60 @@ class PanelWindow(QtWidgets.QWidget):
         self.knob_holder.setFixedHeight(int(s(336) + spare * 0.35))
         self.keys.setFixedHeight(int(s(56)))
         self.bottom_holder.setFixedHeight(int(s(34)))
+        # Child sizes settle after this event, so fit the type once the layout has run.
+        QtCore.QTimer.singleShot(0, self._refit)
+
+    def _refit(self):
+        """Pick the shared type sizes for the current screen size and labels (see _fit)."""
+        m = self.model
+        # Knobs: names up to two lines, as large as all eight allow; descriptions fill the rest.
+        cell = self.knobs[0]
+        if cell.width() < 20 or cell.height() < 20:
+            return
+        pad = s(KNOB_PAD)
+        inner_w = cell.width() - 2 * pad - s(2)
+        tag_w = QtGui.QFontMetrics(font(10, 700, 0.12)).horizontalAdvance("K8") + s(8)
+        settings = m.page_settings()
+        names = [st.label for st in settings] or ["—"]
+        descs = [d for d in (KnobCell.describe(st) for st in settings) if d] or ["x"]
+        name_w = inner_w - tag_w
+
+        def lines_at(px):
+            heights = [wrapped_height(n, px, 600, name_w) for n in names]
+            return max(1 if h is None else round(h / line_height(px, 600)) for h in heights)
+
+        def desc_room(px, lines):
+            return (cell.height() - pad - lines * line_height(px, 600) - s(8) - s(KNOB_RING)
+                    - s(10) - s(12))
+
+        # Names and descriptions share the cell's height, so size them together: take the largest
+        # name that still leaves the descriptions at least their design size, and give the
+        # descriptions whatever that leaves. A bigger name never shrinks the text under it.
+        name_px, lines = 12.5, lines_at(12.5)
+        top_name = largest_size(names, 12.5, 17, 600, name_w, max_lines=2)
+        size = top_name
+        while size >= 12.5:
+            n_lines = lines_at(size)
+            if largest_size(descs, 11, 14, 400, inner_w, height=desc_room(size, n_lines)) >= 11:
+                name_px, lines = size, n_lines
+                break
+            size -= 0.5
+        desc_px = largest_size(descs, 11, 14, 400, inner_w, height=desc_room(name_px, lines))
+        # Pads: one label size for both banks, wrapping onto two lines.
+        grid = self.bank_a
+        cw = (grid.width() - s(32) - 3 * s(5)) / 4
+        ch = (grid.height() - s(5)) / 2
+        pad_w = cw - s(18)
+        pad_h = ch - s(12) - s(PAD_NUMBER_H) - s(PAD_STATE_H)
+        pad_labels = [self._pad_label(bank, slot)[0] or "—" for bank in "AB" for slot in range(8)]
+        pad_px = largest_size(pad_labels, 14.5, 21, 700, pad_w, height=pad_h, max_lines=2)
+
+        new = {"knob_name": name_px, "knob_name_lines": max(1, min(2, lines)),
+               "knob_desc": desc_px, "pad_label": pad_px}
+        if new != _fit:
+            _fit.update(new)
+            for widget in (*self.knobs, self.bank_a, self.bank_b):
+                widget.update()
 
     # -- labels -------------------------------------------------------------------
     def _bank_a_hint(self):
@@ -690,11 +785,11 @@ class PanelWindow(QtWidgets.QWidget):
             if slot == model_mod.STROBE_PAD:
                 rate = m.setting(model_mod.RESERVED_KNOB, "global")
                 bpm = int(rate.value) if rate else 0
-                return "STROBE", f"HOLD · {bpm}", "reserved"   # BPM is on K1; the pad is narrow
+                return "Strobe", f"HOLD · {bpm}", "reserved"   # BPM is on K1; the pad is narrow
             if slot == model_mod.NEXT_PAGE_PAD:
                 if m.effect_pages() > 1:
-                    return "more", f"{m.effect_page + 1}/{m.effect_pages()}", "idle"
-                return "more", "1/1", "idle"
+                    return "More", f"{m.effect_page + 1}/{m.effect_pages()}", "idle"
+                return "More", "1/1", "idle"
             effect = m.effect_pads()[slot]
             if effect is None:
                 return None, None, "empty"
@@ -710,21 +805,23 @@ class PanelWindow(QtWidgets.QWidget):
             if setting is None:
                 return None, None, "empty"
             on = setting.value >= 0.5
-            return setting.name, "ON" if on else "OFF", "on" if on else "idle"
+            return setting.label, "ON" if on else "OFF", "on" if on else "idle"
         if slot == model_mod.NEXT_PAGE_PAD and m.b8_role() == "trigger":
             return m.effect.trigger, "HOLD" if m.triggering else "TRIGGER", "on" if m.triggering else "idle"
         if slot in m.preset_pads():
             index = m.preset_pads().index(slot)
             name = m.preset_names[index] if index < len(m.preset_names) else None
-            return f"preset {index + 1}", (name.upper() if name else "EMPTY"), "idle"
+            return f"Preset {index + 1}", (name.upper() if name else "EMPTY"), "idle"
         if slot == model_mod.KNOB_PAGE_PAD:
             nxt = PAGES[(PAGES.index(m.page) + 1) % len(PAGES)]
-            return "knobs", f"→ {nxt.upper()}", "idle"
-        return "more", f"GROUP {m.knob_bank + 1}/{m.knob_banks()}", "idle"
+            return "Knobs", f"→ {nxt.upper()}", "idle"
+        return "More", f"GROUP {m.knob_bank + 1}/{m.knob_banks()}", "idle"
 
     # -- repaints -----------------------------------------------------------------
     @QtCore.Slot(str)
     def _on_change(self, topic):
+        if topic in ("effect", "page", "presets"):
+            self._refit()                       # new labels: the shared sizes may change
         if topic.startswith("knob:"):
             self._dirty.add(self.knobs[int(topic.split(":")[1])])
             self._dirty.add(self.lane)

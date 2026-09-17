@@ -10,6 +10,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+import labels
 from midi_in import Joy, Key, Knob, Pad
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -88,6 +89,16 @@ class Setting:
         return f"fx.{self.name}" if self.group == "effect" else self.name
 
     @property
+    def label(self):
+        """The name people see: `speed_cm_s` shows as "Speed" (labels.py)."""
+        return labels.label_for(self.name)
+
+    @property
+    def display_unit(self):
+        """The catalog's unit if it has one, else the one the name ends in (`_cm_s` -> cm/s)."""
+        return self.unit or labels.unit_for(self.name)
+
+    @property
     def is_toggle(self):
         """On/off settings go on pads: a knob makes a poor switch."""
         return self.step == 1 and self.min == 0 and self.max == 1
@@ -109,9 +120,10 @@ class Setting:
             return self.labels[int(self.value - self.min)]
         if self.step == 1 and self.min == 0 and self.max == 1:
             return "on" if self.value >= 0.5 else "off"
+        unit = self.display_unit
         if self.step >= 1 and float(self.value).is_integer():
-            return f"{int(self.value)}{' ' + self.unit if self.unit else ''}"
-        return f"{self.value:.2f}{' ' + self.unit if self.unit else ''}"
+            return f"{int(self.value)}{' ' + unit if unit else ''}"
+        return f"{self.value:.2f}{' ' + unit if unit else ''}"
 
     def fraction(self):
         span = self.max - self.min
@@ -311,7 +323,7 @@ class Model:
         if new != s.value:
             was = s.text()
             s.value = new
-            self.message = f"K{event.index + 1} {s.name} · {was} → {s.text()}"
+            self.message = f"K{event.index + 1} {s.label} · {was} → {s.text()}"
             self._send(s)
             if s.group == "effect":
                 self.modified = True
@@ -447,7 +459,7 @@ class Model:
             self._send(setting)
             if setting.group == "effect":
                 self.modified = True
-            self.message = f"{setting.name}: {setting.text()}"
+            self.message = f"{setting.label}: {setting.text()}"
             self._emit("knobs")
         elif index in self.preset_pads():
             slot = self.preset_pads().index(index)
@@ -598,7 +610,7 @@ class Model:
         current = 0 if self.selected_knob is None else self.selected_knob + delta
         self.selected_knob = current % count
         setting = self.page_settings()[self.selected_knob]
-        self.message = f"K{self.selected_knob + 1} {setting.name} · {setting.text()}"
+        self.message = f"K{self.selected_knob + 1} {setting.label} · {setting.text()}"
         self._emit("knobs")
 
     def set_page(self, page, bank=0):
