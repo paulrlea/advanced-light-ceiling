@@ -16,6 +16,7 @@ import model as model_mod
 from model import PAGES
 
 BASE_H = 720.0
+BASE_W = 1280.0
 REPAINT_HZ = 30
 HIGHLIGHT_S = 1.2           # how long a just-turned knob stays hot
 MESSAGE_S = 3.0             # how long a message holds before the lane goes dormant
@@ -152,7 +153,8 @@ class StatusStrip(Section):
         midi_ok, midi_text = self.midi_status()
         for caption, value, state in (
                 ("CEILING", getattr(self.link, "status", "unknown"), link_state),
-                ("CONTROL", midi_text, "B_GREEN" if midi_ok else "BAD")):
+                ("CONTROL", midi_text.split(":")[0] if midi_ok else midi_text,
+                 "B_GREEN" if midi_ok else "BAD")):
             square = QtCore.QRectF(x, (h - s(8)) / 2, s(8), s(8))
             fill(p, square, state)
             x += s(14)
@@ -245,13 +247,31 @@ class PadGrid(Section):
         inner = rect.adjusted(s(9), s(6), -s(9), -s(6))
         text(p, QtCore.QRectF(inner.x(), inner.y(), inner.width(), s(13)), str(slot + 1),
              num_c, font(10, 700, 0.1))
+        state_h = s(13) if state else 0.0
         if state:
-            text_fit(p, QtCore.QRectF(inner.x(), inner.bottom() - s(13), inner.width(), s(13)),
-                     state, state_c, 11, 700, 0.08)
-            label_rect = QtCore.QRectF(inner.x(), inner.bottom() - s(31), inner.width(), s(18))
-        else:
-            label_rect = QtCore.QRectF(inner.x(), inner.bottom() - s(20), inner.width(), s(18))
-        text_fit(p, label_rect, label or "—", label_c, 14.5, 700)
+            text_fit(p, QtCore.QRectF(inner.x(), inner.bottom() - state_h, inner.width(), state_h),
+                     state, state_c, 11, 700, 0.08, floor=0.8)
+        label = label or "—"
+        one_line = QtCore.QRectF(inner.x(), inner.bottom() - state_h - s(20), inner.width(), s(18))
+        if QtGui.QFontMetrics(font(14.5 * 0.85, 700)).horizontalAdvance(label) <= inner.width():
+            text_fit(p, one_line, label, label_c, 14.5, 700, floor=0.85)
+            return
+        # Too long for one line even slightly shrunk: wrap it onto two, breaking snake_case at the
+        # underscores, if the pad is tall enough; otherwise shrink as before.
+        two_lines_h = s(36)
+        top_limit = inner.y() + s(14)                   # just under the pad number
+        if inner.bottom() - state_h - two_lines_h < top_limit:
+            text_fit(p, one_line, label, label_c, 14.5, 700)
+            return
+        wrap_font = font(13, 700)
+        rect = QtCore.QRectF(inner.x(), inner.bottom() - state_h - two_lines_h - s(2),
+                             inner.width(), two_lines_h)
+        p.setFont(wrap_font)
+        p.setPen(COLOR[label_c] if isinstance(label_c, str) else label_c)
+        # The zero-width spaces let word wrap break snake_case names after an underscore.
+        p.drawText(rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignBottom
+                             | QtCore.Qt.TextFlag.TextWordWrap),
+                   label.replace("_", "_\u200b"))
 
 
 class KnobCell(Section):
@@ -282,10 +302,12 @@ class KnobCell(Section):
         tag_font = font(10, 700, 0.12)
         tag = f"K{self.index + 1}"
         tag_w = QtGui.QFontMetrics(tag_font).horizontalAdvance(tag) + s(8)
-        text(p, QtCore.QRectF(pad, pad, tag_w, s(14)), tag, "DIM", tag_font)
+        text(p, QtCore.QRectF(pad, pad, tag_w, s(18)), tag, "DIM", tag_font)
         name_colour = "RESERVED" if reserved else ("INK" if hot else "INK")
         name = setting.name if setting else "—"
-        text_fit(p, QtCore.QRectF(pad + tag_w, pad, inner_w - tag_w, s(14)), name,
+        # 18 px tall, not 14: DejaVu draws "_" low enough that a shorter box clipped it, and
+        # strobe_bpm read as "strobe bpm".
+        text_fit(p, QtCore.QRectF(pad + tag_w, pad, inner_w - tag_w, s(18)), name,
                  name_colour if setting else "EMPTY", 12.5, 600)
 
         ring_colour = "RESERVED" if reserved else ("A_RED" if hot else "RING")
@@ -484,7 +506,7 @@ class MessageLane(Section):
         remaining = m.arm_remaining()
         fresh = m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S
         if remaining is None and not fresh:
-            dormant = ("MESSAGES · K1 STROBE RATE AND PAD A5 STROBE ARE LIVE ON EVERY PAGE"
+            dormant = ("STROBE: K1 + PAD A5, ANY PAGE · EXIT: HOLD PADS B5+B6"
                        if self.controller_present() else
                        "NO CONTROLLER · KEYS: ←→ PICK KNOB, ↑↓ ADJUST, 1-8 BANK A, QWERTYUI BANK B")
             text_fit(p, QtCore.QRectF(pad, 0, self.width() - 2 * pad, h), dormant,
@@ -634,7 +656,12 @@ class PanelWindow(QtWidgets.QWidget):
     # -- geometry -----------------------------------------------------------------
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        _scale["s"] = self.height() / BASE_H
+        # Scale to whichever axis is tighter. Height alone made a 4:3 screen (1024x768) draw
+        # text larger than 720p in 20% less width, clipping pads and the status strip.
+        _scale["s"] = min(self.height() / BASE_H, self.width() / BASE_W)
+        # A screen taller than 16:9 has height to spare: most of it goes to the pads and knobs,
+        # whose labels benefit, and the rest to the stretchy preview and reserved areas.
+        spare = max(0.0, self.height() - s(BASE_H))
         left_w = int(self.width() * 552 / 1280)
         self.left_holder.setFixedWidth(left_w)
         self.lane.setFixedWidth(left_w)
@@ -642,9 +669,9 @@ class PanelWindow(QtWidgets.QWidget):
         self.pulse.setGeometry(0, 0, int(s(16)), int(s(34)))
         self.caption_a.setFixedHeight(int(s(24)))
         self.caption_b.setFixedHeight(int(s(24)))
-        self.bank_a.setFixedHeight(int(s(137)))
-        self.bank_b.setFixedHeight(int(s(137)))
-        self.knob_holder.setFixedHeight(int(s(336)))
+        self.bank_a.setFixedHeight(int(s(137) + spare * 0.25))
+        self.bank_b.setFixedHeight(int(s(137) + spare * 0.25))
+        self.knob_holder.setFixedHeight(int(s(336) + spare * 0.35))
         self.keys.setFixedHeight(int(s(56)))
         self.bottom_holder.setFixedHeight(int(s(34)))
 
@@ -663,7 +690,7 @@ class PanelWindow(QtWidgets.QWidget):
             if slot == model_mod.STROBE_PAD:
                 rate = m.setting(model_mod.RESERVED_KNOB, "global")
                 bpm = int(rate.value) if rate else 0
-                return "STROBE", f"HOLD · {bpm} BPM", "reserved"
+                return "STROBE", f"HOLD · {bpm}", "reserved"   # BPM is on K1; the pad is narrow
             if slot == model_mod.NEXT_PAGE_PAD:
                 if m.effect_pages() > 1:
                     return "more", f"{m.effect_page + 1}/{m.effect_pages()}", "idle"

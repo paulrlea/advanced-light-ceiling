@@ -34,7 +34,7 @@ update with the code. Reinstall them with `sh ~/LightCeiling/Control/deploy/inst
 All of them work over SSH as well as on the Potato's own keyboard. Started over SSH, the panel still
 appears on the Potato's screen, but the keyboard input stays with the console.
 
-**Stopping it:** `Esc`, `Ctrl+C` or `Ctrl+Q` on the keyboard, `Ctrl+C` in the terminal that
+**Stopping it:** hold pads **B5 + B6** together for 2 s on the controller; `Esc`, `Ctrl+C` or `Ctrl+Q` on the keyboard, `Ctrl+C` in the terminal that
 started it, `~/panel-stop.sh`, or `kill <pid>`. All of these exit cleanly with code 0 and a
 `panel exiting` line in the log, and the kiosk then drops to a shell instead of restarting. (Before
 2026-09-16 Ctrl+C did nothing: Qt's event loop never let Python see the signal.)
