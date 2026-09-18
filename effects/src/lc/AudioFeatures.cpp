@@ -18,6 +18,11 @@ const TuningField kTuningFields[AnalyzerTuning::kCount] = {
     {"onset_refractory_s", &AnalyzerTuning::onsetRefractoryS, 0.02f, 1.0f},
     {"bass_hit_rise", &AnalyzerTuning::bassHitRise, 0.005f, 1.0f},
     {"bass_hit_refractory_s", &AnalyzerTuning::bassHitRefractoryS, 0.02f, 1.0f},
+    {"kick_model", &AnalyzerTuning::kickModel, 0.0f, 1.0f},
+    {"kick_threshold", &AnalyzerTuning::kickThreshold, 0.02f, 0.98f},
+    {"snare_threshold", &AnalyzerTuning::snareThreshold, 0.02f, 0.98f},
+    {"hat_threshold", &AnalyzerTuning::hatThreshold, 0.02f, 0.98f},
+    {"hit_refractory_s", &AnalyzerTuning::hitRefractoryS, 0.02f, 1.0f},
 };
 
 float meanOf(const float* a, const float* b, uint8_t from, uint8_t to) {
@@ -57,6 +62,7 @@ void AudioAnalyzer::reset() {
   hasPrev_ = false;
   bassAvg_ = midAvg_ = trebleAvg_ = 0;
   fluxAvg_ = fluxDev_ = 0;
+  drums_.reset();
 }
 
 void AudioAnalyzer::configure(uint8_t numBands) {
@@ -121,7 +127,29 @@ const AudioFeatures& AudioAnalyzer::update(const AudioFrame& audio, float dtS) {
   fluxAvg_ += (f_.totalFlux - fluxAvg_) * fluxA;
   fluxDev_ += (std::fabs(jump) - fluxDev_) * fluxA;
 
-  f_.bassHit = f_.bassRise > t.bassHitRise && f_.secondsSinceBassHit > t.bassHitRefractoryS;
+  f_.secondsSinceKickHit += dtS;
+  f_.secondsSinceSnareHit += dtS;
+  f_.secondsSinceHatHit += dtS;
+  f_.kickHit = f_.snareHit = f_.hatHit = false;
+  if (n == DrumModel::kBands) {
+    for (uint8_t b = 0; b < n; b++) mono_[b] = 0.5f * (audio.left[b] + audio.right[b]);
+    drums_.update(mono_, dtS);
+    f_.kickProb = drums_.kickProb;
+    f_.snareProb = drums_.snareProb;
+    f_.hatProb = drums_.hatProb;
+    f_.kickHit = f_.kickProb > t.kickThreshold && f_.secondsSinceKickHit > t.hitRefractoryS;
+    f_.snareHit = f_.snareProb > t.snareThreshold && f_.secondsSinceSnareHit > t.hitRefractoryS;
+    f_.hatHit = f_.hatProb > t.hatThreshold && f_.secondsSinceHatHit > t.hitRefractoryS;
+    if (f_.kickHit) f_.secondsSinceKickHit = 0;
+    if (f_.snareHit) f_.secondsSinceSnareHit = 0;
+    if (f_.hatHit) f_.secondsSinceHatHit = 0;
+  } else {
+    f_.kickProb = f_.snareProb = f_.hatProb = 0;
+  }
+
+  const bool useModel = t.kickModel >= 0.5f && n == DrumModel::kBands;
+  f_.bassHit = useModel ? f_.kickHit && f_.secondsSinceBassHit > t.bassHitRefractoryS
+                        : f_.bassRise > t.bassHitRise && f_.secondsSinceBassHit > t.bassHitRefractoryS;
   if (f_.bassHit) f_.secondsSinceBassHit = 0;
   return f_;
 }

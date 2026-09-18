@@ -91,6 +91,9 @@ void Show::pushAudio(const AudioFrame& audio, float dtS) {
     pendingOnsetStrength_ = maxf(pendingOnsetStrength_, f.onsetStrength);
   }
   if (f.bassHit) pendingBassHit_ = true;
+  if (f.kickHit) pendingKickHit_ = true;
+  if (f.snareHit) pendingSnareHit_ = true;
+  if (f.hatHit) pendingHatHit_ = true;
   audioFresh_ = true;
   audioAgeS_ = 0;
 }
@@ -105,8 +108,14 @@ void Show::render(double timeS, float dtS, float brightness, uint8_t* bytes) {
   frameFeatures_.onset = pendingOnset_;
   frameFeatures_.onsetStrength = pendingOnset_ ? pendingOnsetStrength_ : 0.0f;
   frameFeatures_.bassHit = pendingBassHit_;
+  frameFeatures_.kickHit = pendingKickHit_;
+  frameFeatures_.snareHit = pendingSnareHit_;
+  frameFeatures_.hatHit = pendingHatHit_;
   frameFeatures_.secondsSinceOnset += audioAgeS_;
   frameFeatures_.secondsSinceBassHit += audioAgeS_;
+  frameFeatures_.secondsSinceKickHit += audioAgeS_;
+  frameFeatures_.secondsSinceSnareHit += audioAgeS_;
+  frameFeatures_.secondsSinceHatHit += audioAgeS_;
 
   if (colorMode_ == kColorCycle) {
     cycleElapsedS_ += dtS;
@@ -135,7 +144,7 @@ void Show::render(double timeS, float dtS, float brightness, uint8_t* bytes) {
   ctx_.triggerHeld = triggerHeld_;
   ctx_.triggerVelocity = triggerVelocity_;
   effect()->render(layout_, audio_, frameFeatures_, ctx_, colors_.data());
-  pendingOnset_ = pendingBassHit_ = audioFresh_ = false;
+  pendingOnset_ = pendingBassHit_ = pendingKickHit_ = pendingSnareHit_ = pendingHatHit_ = audioFresh_ = false;
   pendingOnsetStrength_ = 0;
   pendingPress_ = pendingRelease_ = false;
 

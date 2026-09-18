@@ -72,7 +72,13 @@ class SyntheticSource(_ClockedSource):
         pad = 0.35 + 0.15 * np.sin(2 * np.pi * t / 7)
         x = self._pos
         base = 0.35 * pad * np.exp(-((x - 0.45) / 0.3) ** 2)
-        body = base + 0.9 * kick * np.exp(-x / 0.1) + 0.6 * snare * np.exp(-((x - 0.5) / 0.15) ** 2)
+        # A kick the way the Teensy sees a real one (calibration/results/tech_house_baseline/
+        # signatures.png): a short click across the low mids, then a pitch sweep from about
+        # band 8 (200 Hz) down into the bottom bands over 100 ms, ringing on down there.
+        sweep = 0.25 * np.exp(-phase / 0.05)
+        kick_shape = np.exp(-((x - sweep) / 0.08) ** 2) + 0.6 * np.exp(-x / 0.1)
+        click = 0.5 * np.exp(-phase / 0.012) * np.exp(-((x - 0.3) / 0.25) ** 2)
+        body = base + 0.9 * kick * kick_shape + click + 0.6 * snare * np.exp(-((x - 0.5) / 0.15) ** 2)
         hats = 0.55 * hat * np.clip((x - 0.65) / 0.35, 0, 1)
         left = body + hats * (1.0 if eighth % 2 else 0.35)
         right = body + hats * (0.35 if eighth % 2 else 1.0)

@@ -170,6 +170,7 @@ class Simulator(QtWidgets.QMainWindow):
         # uptime with its own to decide who restarted, so it has to mean the same thing on both.
         self.ready_at = None
 
+        self.analyzer_overrides = list(getattr(args, "analyzer", None) or [])
         self._build_ui()
         self._load_layout_into_form()
         self._first_build()
@@ -812,6 +813,12 @@ class Simulator(QtWidgets.QMainWindow):
             return
         old, self.engine = self.engine, engine
         self.renderer.native = engine  # the image drawing lives in the same DLL
+        for item in self.analyzer_overrides:  # a fresh DLL has default tuning: reapply --analyzer
+            name, _, value = item.partition("=")
+            try:
+                engine.set_analyzer_param(name.strip(), float(value))
+            except (KeyError, ValueError) as e:
+                print(f"--analyzer {item}: {e}")
         names = [name for name, _ in engine.effects()]
         self.effects = engine.effects()
         self.effect_combo.blockSignals(True)
@@ -1151,6 +1158,9 @@ class Simulator(QtWidgets.QMainWindow):
             f"flux    {bar(f['total_flux'] * 5)} {f['total_flux']:.3f}",
             f"onset     {'[HIT]' if onset_lit else '[   ]'}  {f['seconds_since_onset']:.2f} s ago",
             f"bass hit  {'[HIT]' if bass_lit else '[   ]'}  {f['seconds_since_bass_hit']:.2f} s ago",
+            f"kick    {bar(f['kick_prob'])} {f['kick_prob']:.2f}  {f['seconds_since_kick_hit']:.2f} s ago",
+            f"snare   {bar(f['snare_prob'])} {f['snare_prob']:.2f}  {f['seconds_since_snare_hit']:.2f} s ago",
+            f"hat     {bar(f['hat_prob'])} {f['hat_prob']:.2f}  {f['seconds_since_hat_hit']:.2f} s ago",
         ]))
 
     def _update_stats(self, watts, line_amps):
@@ -1214,6 +1224,8 @@ def main():
     ap.add_argument("--effect", default=None, help="effect name to start with")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="set a parameter of the starting effect (repeatable)")
+    ap.add_argument("--analyzer", action="append", default=[], metavar="NAME=VALUE",
+                    help="an lc::AnalyzerTuning setting, e.g. kick_model=0 for the old bassRise kick rule")
     ap.add_argument("--led-fps", type=float, default=0.0, metavar="FPS",
                     help="LED frame rate (default: as fast as the layout's data outputs allow, "
                          f"up to {LED_FPS_CAP:.0f}); audio always runs at its own 86/s")

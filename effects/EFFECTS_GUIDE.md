@@ -138,8 +138,10 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
 | `bassRise`, `midRise`, `trebleRise` | about −1…1 | how far each range is above its ~0.4 s average: "getting louder right now" |
 | `flux[b]`, `totalFlux` | 0–1 | how much each band (and all bands on average) jumped since the previous audio frame |
 | `onset`, `onsetStrength` | bool, 0–1 | a sudden jump in `totalFlux` (drum hits, note attacks); true for exactly one LED frame |
-| `bassHit` | bool | `bassRise` crossed 0.1 (kicks), at most every 0.12 s. Both are `lc::AnalyzerTuning` values, measured against real music by `sim/calibrate.py` |
-| `secondsSinceOnset`, `secondsSinceBassHit` | seconds | for decays and "time since the beat" animations |
+| `bassHit` | bool | a kick: `kickHit` (below), at most every 0.12 s. With `AnalyzerTuning::kickModel` off it is `bassRise` crossing 0.1 instead, the old rule |
+| `kickHit`, `snareHit`, `hatHit` | bool | a kick, a snare or clap, a hat: learned detectors (`lc::DrumModel`, boosted trees trained on the DJ's library; `calibration/results/classifier_trees.md` has the numbers). True for exactly one LED frame, at most every 0.08 s. Kicks and hats are reported ~23 ms after the hit, snares ~46 ms |
+| `kickProb`, `snareProb`, `hatProb` | 0–1 | the detectors' confidence each frame, for your own thresholds (`AnalyzerTuning` holds the ones the hits use: 0.6, 0.46, 0.64) |
+| `secondsSinceOnset`, `secondsSinceBassHit`, `secondsSinceKickHit`, `secondsSinceSnareHit`, `secondsSinceHatHit` | seconds | for decays and "time since the beat" animations |
 
 - **Tuning your own trigger:** use the continuous value instead of the boolean, e.g.
   `features.bassRise > p(kThreshold)`, as Bass ripple does.
@@ -147,7 +149,7 @@ Computed once per frame by `AudioAnalyzer` (`lc/AudioFeatures.h`), identical for
   `effect_check.py` reports onsets and bass hits per second.
 - **Detection runs on the audio clock:** onsets and bass hits are found on every audio frame, and
   each one is delivered on exactly one LED frame, however fast or slow the LEDs run. On the
-  synthetic track it is 4.0 onsets/s and 2.0 bass hits/s at 55, 86 and 250 LED frames/s alike.
+  synthetic track it is about 3 onsets/s and 2-2.5 bass hits/s at 55, 86 and 250 LED frames/s alike.
 - **Your own thresholds on held values** (like `bassRise > threshold`) see each audio frame at least
   once whenever the LEDs run at 86/s or faster. Below that, a spike lasting one or two audio
   frames can fall between LED frames; if that matters, prefer `bassHit`/`onset`, which are never missed.

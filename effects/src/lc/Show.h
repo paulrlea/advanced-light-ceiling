@@ -104,6 +104,7 @@ class Show {
   bool pendingOnset_ = false;      // events from audio frames no render() has delivered yet
   float pendingOnsetStrength_ = 0;
   bool pendingBassHit_ = false;
+  bool pendingKickHit_ = false, pendingSnareHit_ = false, pendingHatHit_ = false;
   std::vector<Rgb> colors_;
   RenderContext ctx_;
   uint8_t effectIndex_ = 0;

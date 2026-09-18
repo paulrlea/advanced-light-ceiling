@@ -27,10 +27,12 @@ struct lc_grid {
 enum {
   LC_F_LEVEL, LC_F_BASS, LC_F_MID, LC_F_TREBLE, LC_F_BASS_RISE, LC_F_MID_RISE, LC_F_TREBLE_RISE,
   LC_F_TOTAL_FLUX, LC_F_ONSET, LC_F_ONSET_STRENGTH, LC_F_SINCE_ONSET, LC_F_BASS_HIT, LC_F_SINCE_BASS_HIT,
+  LC_F_KICK_PROB, LC_F_SNARE_PROB, LC_F_HAT_PROB, LC_F_KICK_HIT, LC_F_SNARE_HIT, LC_F_HAT_HIT,
+  LC_F_SINCE_KICK_HIT, LC_F_SINCE_SNARE_HIT, LC_F_SINCE_HAT_HIT,
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 7; }
+LC_API int lc_api_version(void) { return 8; }
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
@@ -236,5 +238,14 @@ LC_API int lc_features(float* out, int capacity) {
   out[LC_F_SINCE_ONSET] = f.secondsSinceOnset;
   out[LC_F_BASS_HIT] = f.bassHit ? 1.0f : 0.0f;
   out[LC_F_SINCE_BASS_HIT] = f.secondsSinceBassHit;
+  out[LC_F_KICK_PROB] = f.kickProb;
+  out[LC_F_SNARE_PROB] = f.snareProb;
+  out[LC_F_HAT_PROB] = f.hatProb;
+  out[LC_F_KICK_HIT] = f.kickHit ? 1.0f : 0.0f;
+  out[LC_F_SNARE_HIT] = f.snareHit ? 1.0f : 0.0f;
+  out[LC_F_HAT_HIT] = f.hatHit ? 1.0f : 0.0f;
+  out[LC_F_SINCE_KICK_HIT] = f.secondsSinceKickHit;
+  out[LC_F_SINCE_SNARE_HIT] = f.secondsSinceSnareHit;
+  out[LC_F_SINCE_HAT_HIT] = f.secondsSinceHatHit;
   return LC_F_COUNT;
 }

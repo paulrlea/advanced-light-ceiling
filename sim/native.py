@@ -20,9 +20,11 @@ CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 7
+API_VERSION = 8
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
-                 "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit")
+                 "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit",
+                 "kick_prob", "snare_prob", "hat_prob", "kick_hit", "snare_hit", "hat_hit",
+                 "seconds_since_kick_hit", "seconds_since_snare_hit", "seconds_since_hat_hit")
 SMART_APP_CONTROL_BLOCK = 0xC0E90002
 
 

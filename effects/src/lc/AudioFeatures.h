@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DrumModel.h"
 #include "Types.h"
 
 namespace lc {
@@ -27,9 +28,17 @@ struct AudioFeatures {
   float onsetStrength = 0;     // 0-1 size of that jump (0 on other frames)
   float secondsSinceOnset = 1e6f;
 
-  // Bass hit: bassRise crossing AnalyzerTuning::bassHitRise (kicks), at most every bassHitRefractoryS.
+  // Bass hit: a kick. From the learned kick detector below when AnalyzerTuning::kickModel is on
+  // (the default), otherwise bassRise crossing bassHitRise; at most every bassHitRefractoryS.
   bool bassHit = false;
   float secondsSinceBassHit = 1e6f;
+
+  // Learned drum detection (lc::DrumModel, 32-band layouts only): the probability that a kick,
+  // snare/clap or hat just happened, and one-shot hits when it crosses the class's threshold, at
+  // most every hitRefractoryS. Kicks and hats are reported ~23 ms after the hit, snares ~46 ms.
+  float kickProb = 0, snareProb = 0, hatProb = 0;
+  bool kickHit = false, snareHit = false, hatHit = false;
+  float secondsSinceKickHit = 1e6f, secondsSinceSnareHit = 1e6f, secondsSinceHatHit = 1e6f;
 };
 
 // The analyzer's detection constants. Kept together so they can be measured against real music
@@ -40,11 +49,16 @@ struct AnalyzerTuning {
   float onsetMinJump = 0.02f;       // flux jump an onset needs at least (ignores wiggles in quiet passages)
   float onsetDeviations = 2.5f;     // ... and in units of the flux's recent deviation
   float onsetRefractoryS = 0.1f;    // shortest time between onsets
-  float bassHitRise = 0.1f;         // bassRise a bass hit needs
+  float bassHitRise = 0.1f;         // bassRise a bass hit needs (when kickModel is off)
   float bassHitRefractoryS = 0.12f; // shortest time between bass hits
+  float kickModel = 1.0f;           // 1: bassHit comes from the learned kick detector, 0: from bassRise
+  float kickThreshold = 0.6f;       // probabilities a kick / snare / hat hit needs
+  float snareThreshold = 0.46f;
+  float hatThreshold = 0.64f;
+  float hitRefractoryS = 0.08f;     // shortest time between hits of one kind
 
   // Name, min, max of each field in order, for tools that set them by name.
-  static constexpr uint8_t kCount = 7;
+  static constexpr uint8_t kCount = 12;
   static const char* name(uint8_t i);
   static float minValue(uint8_t i);
   static float maxValue(uint8_t i);
@@ -75,6 +89,8 @@ class AudioAnalyzer {
   bool hasPrev_ = false;
   float bassAvg_ = 0, midAvg_ = 0, trebleAvg_ = 0;
   float fluxAvg_ = 0, fluxDev_ = 0;
+  DrumModel drums_;
+  float mono_[kMaxBands] = {};
 };
 
 // Lower edge in Hz of each band of the Visualizer sketch's layout (mirrors setupBands() in
