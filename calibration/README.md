@@ -1,3 +1,141 @@
+# Calibration against real music
+
+Two tools, two questions:
+
+| Tool | Question | Works on | Truth |
+|---|---|---|---|
+| `sim/music_profile.py` (below) | Can the ceiling find the kicks, snares, hats and bass notes in this DJ's music, and what would it take? | whole tracks of a library | drum hits labelled from separated stems |
+| `sim/calibrate.py` ([further down](#calibration-set)) | How does each effect look on real music? | 30 s segments | a beat grid |
+
+Use the profile to design and tune detection; use the calibration set to see what the effects do with it.
+
+## Library profile (`sim/music_profile.py`)
+
+**Why stems.** In a full mix a kick shares the low end with the bass line and a clap shares the mids
+with vocals and synths, which is exactly why the ceiling struggles, and why a reference detector
+working on the mix struggles too. A source-separation model (Demucs) splits each track into drums,
+bass and vocals. In the drum stem nothing else is in the way, so simple band envelopes label the
+hits reliably (`sim/music_labels.py` has the rules). The real-time detectors, which only ever see
+the mix, are then scored against those labels.
+
+### One-time setup
+
+Separation needs PyTorch, which lives in its own environment so the project's Python stays small:
+
+```
+python -m venv .venv-labels
+.venv-labels/Scripts/python.exe -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+.venv-labels/Scripts/python.exe -m pip install demucs soundfile numpy
+```
+
+### Workflow
+
+```
+.venv-labels/Scripts/python.exe sim/separate_stems.py "C:/Users/garre/Music/TestTracks"   # GPU; skips finished tracks
+python sim/music_profile.py scan "C:/Users/garre/Music/TestTracks"    # labels + the Teensy's view of every track
+python sim/music_profile.py library                                   # what is in the music
+python sim/music_profile.py report --save tech_house_baseline         # scores and figures (about 8 min)
+python sim/music_profile.py report --analyzer-only --analyzer bass_hit_rise=0.144 --compare tech_house_baseline   # 1 min
+python sim/music_profile.py plot "mau_p_neck*" --at 2:00              # check a track's labels by eye
+python sim/music_profile.py audition "mau_p_neck*" --at 2:00          # ... and by ear: clicks over the music
+python sim/music_profile.py selftest                                  # the labeller on a generated track
+```
+
+- **Timings (this laptop, 78 tracks, 412 min of music):** separation 40 min on the GTX 1650 (11x real
+  time), `scan` 12 min, `scan --relabel` 8 min (after changing `music_labels.py`; keeps the Teensy's
+  view), `report` 8 min, `report --analyzer-only` 1 min.
+- **Nothing from the music is committed** except reports: stems (2.6 GB) and per-track caches
+  (180 MB) live in `calibration/library/`, which git ignores. A new library is a new folder to
+  `separate_stems.py` and `scan`; `--only "pattern*"` narrows any command to some tracks.
+- **After changing `Visualizer.ino` / `sim/dsp.py`:** `scan --force`, because the cached Teensy view
+  is made with `dsp.py`.
+
+### The labels
+
+| Class | Rule (on the stem) |
+|---|---|
+| `kick` | a jump in the drum stem's low end (30-150 Hz) |
+| `snare` | snares and claps: a jump in its mids (1-4 kHz) still there 35-90 ms later. A kick's click and a closed hat reach the mids too, but are gone by then |
+| `hat` | a jump in its top end (8-16 kHz) still there 15-40 ms later |
+| `bass` | a jump in the bass stem's low end (30-250 Hz): a bass note with a hard attack, the thing a kick detector confuses with a kick |
+
+- **Each track sets its own thresholds.** Drum sounds in dance music are samples, so hit strengths
+  cluster tightly and the gap between a hit and bleed is wide.
+- **Strength** is relative to the track's typical hit of that class (1.0). Hits under 0.5 are
+  *optional*: a detector isn't asked to find them and isn't blamed for finding them. That covers
+  ghost notes, high-passed kicks in a build, and the click-less "rumble" thump some tracks put a
+  16th after every kick.
+- **Also labelled:** the beat grid (whole-track tempo to ~0.001 BPM, following small drift), whether
+  the kick is playing on each beat, `groove` / `break` / `build` sections and drop times, and each
+  stem's level per frame (who is playing when).
+- **How far to trust them:** `selftest` finds every hit of a generated track within 1.1 ms and marks
+  its rumble thumps optional. On real tracks the check is `plot` and `audition`; spectrograms of
+  five tracks were checked by eye when this was built. Separation isn't perfect: a sub-heavy bass
+  line can leak into the drum stem and read as weak kicks (they land in the optional range), and a
+  vocal chop can leak a "snare". If labels ever look like the limit, rerun `separate_stems.py` with
+  a stronger model on a bigger GPU; nothing else changes.
+
+### What `library` prints
+
+Per track: BPM, how well the kicks lock to the grid, tempo drift, the share of beats with the kick
+running, drops, strong hits per groove beat by class, and **kick lift**: how many dB a kick raises
+the mix's low end (the raw tap's bands under 150 Hz). A rolling bass line that fills the gaps
+between kicks pulls the lift towards 0, which is what makes a track hard. Then for the library: the
+BPM spread, and where in the beat each class falls.
+
+### What `report` measures
+
+A detection counts for a hit if it lands from 20 ms before to 100 ms after it (past that a flash
+reads as late). Scores are pooled over every hit in the library; `per-track F1` shows the spread.
+
+1. **The analyzer as it is:** `bass_hit` and `onset` from the real `lc::AudioAnalyzer` (the
+   simulator's DLL), scored as each class, with the delay and what the false detections sat on.
+2. **The analyzer's features at their best threshold:** what retuning alone could reach.
+3. **The best simple detector on each tap.** A tap is a view of the audio a detector could be given:
+
+   | Tap | What it is |
+   |---|---|
+   | `levels` | what the analyzer gets today: 32 bands after smoothing, auto-gain, gamma and 8 bits |
+   | `raw dB`, `raw amp` | the firmware's band powers before all that, relative to the auto-gain reference, in dB or in linear amplitude |
+   | `fast dB`, `fast amp` | 8 bands from a 512-sample window (12 ms instead of 46): what a second, short FFT would add |
+
+   The detectors are the mean rise over k frames of a run of bands, against one threshold for every
+   track; every run of bands and k = 1-6 is tried. `own thr` is the median F1 if each track could
+   have its own threshold: a big gap to the pooled F1 says an adaptive threshold would pay.
+4. **Figures** (with `--save NAME`, in `results/NAME/`): `signatures.png`, the average change in every
+   band around each kind of hit, and `bands.png`, how well a one-band detector does in each band.
+
+A detector much better on `raw` or `fast` than on `levels` says move detection ahead of the
+smoothing or add a short FFT; no better says the limit is the detector's logic, not its input.
+
+### Results so far
+
+See [results/tech_house_baseline.md](results/tech_house_baseline.md).
+
+### Learned detectors (`sim/detector_lab.py`)
+
+Trains small per-class classifiers (one tree, a forest, boosted trees) on the scanned library and
+scores them with the report's rules, out of fold and split by artist, so the numbers compare
+directly with the baseline. It needs scikit-learn, which lives in `.venv-labels`:
+
+```
+.venv-labels/Scripts/python.exe sim/detector_lab.py --save my_run                      # ~35 min: 3 classes x 3 models
+.venv-labels/Scripts/python.exe sim/detector_lab.py --classes snare --models gbt --look 2,4,6   # ~2 min per row
+```
+
+First results: [results/classifier_trees.md](results/classifier_trees.md).
+
+**Putting a model in the analyzer:** `.venv-labels/Scripts/python.exe sim/export_drum_model.py`
+trains the kick, snare and hat boosted trees on every scanned track and writes
+`effects/src/lc/DrumModelData.h`; `lc::DrumModel` (effects/src/lc/DrumModel.cpp) computes the
+same features and walks the trees on the Teensy and in the simulator. Then
+`python sim/music_profile.py report --analyzer-only --compare tech_house_baseline` scores the real
+analyzer (remember those tracks trained the model, so read the out-of-fold numbers from
+`detector_lab.py` for what to expect on new music), and the Teensy compile check from the README
+proves it still fits. `--analyzer kick_model=0` scores the old `bassRise` rule for comparison.
+
+---
+
 # Calibration set
 
 Segments of real tracks, reduced to the 32 band levels the Teensy would see, with reference kick and

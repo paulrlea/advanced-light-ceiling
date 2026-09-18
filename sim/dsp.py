@@ -102,8 +102,12 @@ class BandProcessor:
 
     def process(self, frame):
         """One hop: frame (2, n) float samples -> (2, NUM_BANDS) float32 levels 0-1, AGC ref dB."""
+        return self.process_power(self.band_power(frame))
+
+    def process_power(self, power):
+        """The same from band_power()'s result, for callers that compute the FFTs in bulk."""
         p = self.params
-        gated = np.maximum(self.band_power(frame) - GATE * self.floor_p, 0.0)
+        gated = np.maximum(power - GATE * self.floor_p, 0.0)
 
         # updateNormalization()
         silent = gated.sum() < GATE * self.floor_p.sum()

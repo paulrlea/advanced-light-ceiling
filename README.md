@@ -23,6 +23,9 @@ sim/
   render.py     diffuser / bare-LED light model -> sRGB image
   sources.py    band sources: synthetic music, live Teensy, PC audio loopback, recordings
   dsp.py        numpy port of the Visualizer band processing (for the PC audio source)
+  music_profile.py  music library profile: drum labels from stems, detector scores (calibration/README.md)
+  music_labels.py   its labelling rules; separate_stems.py makes the Demucs stems (runs in .venv-labels)
+  calibrate.py  effect and analyzer metrics on segments of real tracks (calibration/README.md)
   presets.py    effect presets
   presets/      saved effect presets (JSON; created on first save)
   effect_check.py  headless effect test: silence, music, fade-out, frame rates, render time
@@ -342,6 +345,22 @@ Measured 2026-09-16 (`effects/benchmark_teensy41.txt`; LED data output not inclu
 
 Audio processing measured 639 µs per audio frame (matching the Visualizer's own 0.65 ms), and the
 effects' shared analyzer 5 µs.
+
+**Music library profile** (`sim/music_profile.py`, `sim/music_labels.py`, `sim/separate_stems.py`):
+the tool for designing and tuning drum detection. It labels the kicks, snares/claps, hats and bass
+notes of a whole music library from source-separated stems (Demucs, in its own `.venv-labels`
+environment), keeps every track as the Teensy would see it, and scores the real analyzer and a
+family of simple detectors against the labels, on the levels the analyzer gets today and on two
+inputs it could be given instead (the band powers before smoothing, and a short 12 ms FFT). Workflow,
+label rules, what the numbers mean and the results so far:
+[calibration/README.md](calibration/README.md#library-profile-simmusic_profilepy).
+
+**Learned drum detection** (`effects/src/lc/DrumModel.*`, `sim/detector_lab.py`, `sim/export_drum_model.py`):
+`lc::AudioAnalyzer` runs three boosted-tree models (kick, snare/clap, hat) on the band levels, trained
+on that library and exported as a generated header; `bassHit` now comes from the kick model
+(`AnalyzerTuning::kickModel` switches back to the `bassRise` rule). Out of fold on the library: kick
+F1 0.95 (was 0.85), hat 0.94, snare 0.71 at ~46 ms. Numbers and caveats in
+[calibration/results/classifier_trees.md](calibration/results/classifier_trees.md).
 
 **Calibration against real music** (`calibration/`, `sim/calibrate.py`): segments of real tracks,
 imported through `sim/dsp.py` into band levels plus reference kick and beat labels taken from the raw

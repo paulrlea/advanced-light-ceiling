@@ -47,6 +47,18 @@ results, gotchas and open items. This file only covers how to operate in this en
 - **Real-music calibration:** `python sim/calibrate.py report` (see `calibration/README.md`). Tune
   analyzer settings with `--analyzer name=value --compare <saved>` before changing code. The band
   recordings in `calibration/bands/` come from the user's own tracks; never commit audio.
+- **Drum detection work** (kicks, snares, hats, builds): measure it with `python sim/music_profile.py`
+  against the DJ's library (78 tracks in `C:\Users\garre\Music\TestTracks`, already separated and
+  scanned into `calibration/library/`, which git ignores). `report --analyzer-only` takes a minute and
+  scores the real `lc::AudioAnalyzer`; add `--analyzer name=value --compare tech_house_baseline` to try
+  a setting. The full `report` (8 min) also says what the best simple detector on each input could
+  reach. Labels come from Demucs stems; only `sim/separate_stems.py` needs `.venv-labels`. After
+  editing `sim/music_labels.py` run `selftest`, then `scan <folder> --relabel`. Check labels with
+  `plot` (view the PNG) before blaming a detector. See `calibration/README.md`.
+- **The drum models in the analyzer** (`effects/src/lc/DrumModelData.h`) are generated: change
+  `sim/detector_lab.py` features or the training and re-export with `sim/export_drum_model.py`
+  (venv), then rebuild, `report --analyzer-only`, and the Teensy compile check. Never hand-edit the
+  header. `lc::DrumModel::computeFeatures` must stay in step with `detector_lab.features()`.
 - **Two clocks:** audio frames (86/s) and LED frames (the layout's data limit, ~258/s by default)
   run independently in `lc::Show` and the simulator. Sources return `new_frames(t)`; the stats line
   shows `LEDs / audio / screen` rates. `sim/native/surface.cpp` draws the image and is sim-only.

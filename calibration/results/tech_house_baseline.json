@@ -1,0 +1,886 @@
+{
+ "created": "2026-09-17T01:06:23",
+ "tracks": 78,
+ "minutes": 411.71253487811794,
+ "match_window_ms": [
+  -20.0,
+  100.0
+ ],
+ "analyzer": {
+  "bass_hit/kick": {
+   "f1": 0.8500684644720314,
+   "precision": 0.7633787931139611,
+   "recall": 0.9589695143747128,
+   "delay_ms_p50": 17.504585525614402,
+   "per_track_f1": [
+    0.7751982845794906,
+    0.8558683279495463,
+    0.9313154624533996
+   ]
+  },
+  "bass_hit/snare": {
+   "f1": 0.43407626544989586,
+   "precision": 0.33364165414113384,
+   "recall": 0.6210186513629842,
+   "delay_ms_p50": 38.71000652357104,
+   "per_track_f1": [
+    0.31139732342357174,
+    0.4616900132103403,
+    0.545587475075696
+   ]
+  },
+  "bass_hit/hat": {
+   "f1": 0.19245271450905857,
+   "precision": 0.22734021365200072,
+   "recall": 0.16684827384590853,
+   "delay_ms_p50": 38.70457849481568,
+   "per_track_f1": [
+    0.013339601574895693,
+    0.11187438665358194,
+    0.4900112909681643
+   ]
+  },
+  "bass_hit/bass": {
+   "f1": 0.25176256077795783,
+   "precision": 0.2633508519115029,
+   "recall": 0.24115112939532718,
+   "delay_ms_p50": 44.11315419721973,
+   "per_track_f1": [
+    0.09764819916335066,
+    0.23641126310509464,
+    0.37040739713059234
+   ]
+  },
+  "onset/kick": {
+   "f1": 0.6156568650190277,
+   "precision": 0.46391258754838627,
+   "recall": 0.9149262115099831,
+   "delay_ms_p50": 5.8756097979539845,
+   "per_track_f1": [
+    0.49372650952534713,
+    0.6129216466874079,
+    0.7812359550561798
+   ]
+  },
+  "onset/snare": {
+   "f1": 0.43769572500182075,
+   "precision": 0.2932851844622292,
+   "recall": 0.8622668579626973,
+   "delay_ms_p50": 24.191400990744683,
+   "per_track_f1": [
+    0.30569246903060887,
+    0.42933537482347606,
+    0.5909050857228958
+   ]
+  },
+  "onset/hat": {
+   "f1": 0.5644142452282582,
+   "precision": 0.49358999880558985,
+   "recall": 0.6589682940441705,
+   "delay_ms_p50": 24.199321374872795,
+   "per_track_f1": [
+    0.2077698645440581,
+    0.5305118110236221,
+    0.8462204357767704
+   ]
+  },
+  "onset/bass": {
+   "f1": 0.42109494459069635,
+   "precision": 0.35455655544052456,
+   "recall": 0.5183769308390903,
+   "delay_ms_p50": 23.792150449843064,
+   "per_track_f1": [
+    0.2687601269124015,
+    0.41230805575242147,
+    0.5575524246770567
+   ]
+  },
+  "bass_rise/kick/best": {
+   "f1": 0.9140423821427226,
+   "precision": 0.8996117993225032,
+   "recall": 0.9289434713782362,
+   "threshold": 0.1444256315056398
+  },
+  "total_flux/kick/best": {
+   "f1": 0.6859583316345252,
+   "precision": 0.5708832411523193,
+   "recall": 0.8591380278813256,
+   "threshold": 0.05073601349400645
+  },
+  "mid_rise/snare/best": {
+   "f1": 0.5829413713150049,
+   "precision": 0.5415076923076924,
+   "recall": 0.6312410329985653,
+   "threshold": 0.10857670466379629
+  },
+  "total_flux/snare/best": {
+   "f1": 0.5244433190371437,
+   "precision": 0.46928371144532244,
+   "recall": 0.5942969870875179,
+   "threshold": 0.07422094820842108
+  },
+  "treble_rise/hat/best": {
+   "f1": 0.8852797836237911,
+   "precision": 0.8513065881486934,
+   "recall": 0.9220772317750552,
+   "threshold": 0.05073601349400645
+  },
+  "total_flux/hat/best": {
+   "f1": 0.6453227349672481,
+   "precision": 0.493492239935837,
+   "recall": 0.9320966327371303,
+   "threshold": 0.02155725625475727
+  }
+ },
+ "detectors": {
+  "kick/levels": {
+   "f1": 0.897404784309841,
+   "precision": 0.8711716909466801,
+   "recall": 0.9252668130521371,
+   "lag_frames": 2,
+   "bands": [
+    3,
+    5
+   ],
+   "threshold": 0.2617557559764949,
+   "delay_ms_p50": 29.096001103880553,
+   "per_track_f1_p10": 0.7878555712714129,
+   "per_track_f1_p50": 0.9208406856427847,
+   "own_threshold_f1_p50": 0.9504673955437012,
+   "worst_tracks": [
+    {
+     "id": "beltran_br_warning_original_mix_85387621",
+     "f1": 0.5821596244131455
+    },
+    {
+     "id": "chasewest_dont_trust_em_extended_mix_85746208",
+     "f1": 0.6414499605988968
+    },
+    {
+     "id": "mau_p_beats_for_the_underground_original_mix_85746399",
+     "f1": 0.695883134130146
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.7213930348258707
+    },
+    {
+     "id": "chasewest_glory_extended_mix_85746264",
+     "f1": 0.7569892473118282
+    }
+   ]
+  },
+  "kick/raw dB": {
+   "f1": 0.7154563375779209,
+   "precision": 0.6139651420106439,
+   "recall": 0.8571465046213552,
+   "lag_frames": 3,
+   "bands": [
+    1,
+    3
+   ],
+   "threshold": 12.845786693120926,
+   "delay_ms_p50": 40.712316534666115,
+   "per_track_f1_p10": 0.565826284575701,
+   "per_track_f1_p50": 0.7414961491996376,
+   "own_threshold_f1_p50": 0.7706157859891316,
+   "worst_tracks": [
+    {
+     "id": "aitor_astiz_digital_soul_freak_original_mix_85387530",
+     "f1": 0.22087745839636916
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.2868318122555411
+    },
+    {
+     "id": "max_dean_luke_dean_the_finest_ep_extended_85409273",
+     "f1": 0.4196141479099678
+    },
+    {
+     "id": "max_dean_luke_dean_gets_like_that_extended_mix_85409275",
+     "f1": 0.43226971703792894
+    },
+    {
+     "id": "max_dean_luke_dean_the_finest_ep_extended_85409274",
+     "f1": 0.43226971703792894
+    }
+   ]
+  },
+  "kick/raw amp": {
+   "f1": 0.9403666773882277,
+   "precision": 0.9477683549884592,
+   "recall": 0.9330797119950978,
+   "lag_frames": 2,
+   "bands": [
+    3,
+    4
+   ],
+   "threshold": 0.4840658580034779,
+   "delay_ms_p50": 34.903098316149794,
+   "per_track_f1_p10": 0.8539654960329665,
+   "per_track_f1_p50": 0.96073989859664,
+   "own_threshold_f1_p50": 0.9807635073720449,
+   "worst_tracks": [
+    {
+     "id": "cloonee_jocelyn_enriquez_xtc_extended_mix_85387509",
+     "f1": 0.38461538461538464
+    },
+    {
+     "id": "beltran_br_warning_original_mix_85387621",
+     "f1": 0.6506849315068493
+    },
+    {
+     "id": "james_hype_volkoder_1_2_3_extended_mix_85746845",
+     "f1": 0.7271028037383177
+    },
+    {
+     "id": "mau_p_beats_for_the_underground_original_mix_85746399",
+     "f1": 0.8122503328894807
+    },
+    {
+     "id": "pawsa_to_cool_to_be_careless_extended_mix_85409579",
+     "f1": 0.8252862120457939
+    }
+   ]
+  },
+  "kick/fast dB": {
+   "f1": 0.5936615254595394,
+   "precision": 0.5063250081089847,
+   "recall": 0.7174079558801001,
+   "lag_frames": 2,
+   "bands": [
+    1,
+    3
+   ],
+   "threshold": 14.144826187963915,
+   "delay_ms_p50": -5.726093871800231,
+   "per_track_f1_p10": 0.4418783083219645,
+   "per_track_f1_p50": 0.6154794315753718,
+   "own_threshold_f1_p50": 0.636181223987047,
+   "worst_tracks": [
+    {
+     "id": "bobby_harvey_james_hype_sam_harper_waterfalls_extended_mix_85409466",
+     "f1": 0.013513513513513514
+    },
+    {
+     "id": "bellekom_ennio_nl_upside_down_extended_mix_85746798",
+     "f1": 0.27859237536656895
+    },
+    {
+     "id": "josh_baker_misleading_original_mix_85408757",
+     "f1": 0.34197617379117035
+    },
+    {
+     "id": "aitor_astiz_digital_soul_freak_original_mix_85387530",
+     "f1": 0.3526315789473684
+    },
+    {
+     "id": "cloonee_prospa_free_your_mind_extended_mix",
+     "f1": 0.3534409515717926
+    }
+   ]
+  },
+  "kick/fast amp": {
+   "f1": 0.8779718554008017,
+   "precision": 0.8305887712105683,
+   "recall": 0.9310881887351274,
+   "lag_frames": 4,
+   "bands": [
+    0,
+    1
+   ],
+   "threshold": 0.776747087232493,
+   "delay_ms_p50": 14.587756755943815,
+   "per_track_f1_p10": 0.777092459699338,
+   "per_track_f1_p50": 0.8966211358734724,
+   "own_threshold_f1_p50": 0.9217339478703115,
+   "worst_tracks": [
+    {
+     "id": "cloonee_jocelyn_enriquez_xtc_extended_mix_85387509",
+     "f1": 0.6160000000000001
+    },
+    {
+     "id": "beltran_br_warning_original_mix_85387621",
+     "f1": 0.6387995712754555
+    },
+    {
+     "id": "riordan_locky_friction_extended_mix_85746954",
+     "f1": 0.6890299184043517
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.7102593010146561
+    },
+    {
+     "id": "vera_blue_chris_lake_chemistry_extended_mix_85387241",
+     "f1": 0.7271045328399629
+    }
+   ]
+  },
+  "snare/levels": {
+   "f1": 0.6336471156167028,
+   "precision": 0.5746096600029185,
+   "recall": 0.7062051649928264,
+   "lag_frames": 6,
+   "bands": [
+    18,
+    26
+   ],
+   "threshold": 0.14231317442938843,
+   "delay_ms_p50": 32.90203885102727,
+   "per_track_f1_p10": 0.3285958183842633,
+   "per_track_f1_p50": 0.651736805063915,
+   "own_threshold_f1_p50": 0.7474154637797379,
+   "worst_tracks": [
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.1802120141342756
+    },
+    {
+     "id": "michael_jackson_babes_on_the_run_billie_jean_x_power_mashup_franco_lippi_mash_mix_85386856",
+     "f1": 0.21621621621621626
+    },
+    {
+     "id": "obskur_seen_it_all_before_extended_mix_85408763",
+     "f1": 0.2259488084730803
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.24796747967479676
+    },
+    {
+     "id": "lmfao_party_rock_anthem_main_85445818",
+     "f1": 0.25462962962962965
+    }
+   ]
+  },
+  "snare/raw dB": {
+   "f1": 0.48362088407758236,
+   "precision": 0.3983605796024522,
+   "recall": 0.6153156384505022,
+   "lag_frames": 6,
+   "bands": [
+    17,
+    25
+   ],
+   "threshold": 15.575231993759715,
+   "delay_ms_p50": 24.1960665125589,
+   "per_track_f1_p10": 0.2320907533357562,
+   "per_track_f1_p50": 0.4997871550820817,
+   "own_threshold_f1_p50": 0.5847699277869594,
+   "worst_tracks": [
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.023255813953488375
+    },
+    {
+     "id": "beltran_br_warning_original_mix_85387621",
+     "f1": 0.06373815676141258
+    },
+    {
+     "id": "lmfao_party_rock_anthem_main_85445818",
+     "f1": 0.09523809523809525
+    },
+    {
+     "id": "david_guetta_ft_kid_cudi_memories_2021_remix_dirty_extended",
+     "f1": 0.15197568389057753
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.16666666666666669
+    }
+   ]
+  },
+  "snare/raw amp": {
+   "f1": 0.5696348015975634,
+   "precision": 0.4751234242438767,
+   "recall": 0.7110832137733142,
+   "lag_frames": 6,
+   "bands": [
+    21,
+    25
+   ],
+   "threshold": 0.1171598774423216,
+   "delay_ms_p50": 27.097732509346883,
+   "per_track_f1_p10": 0.33632966002908204,
+   "per_track_f1_p50": 0.5567577480286081,
+   "own_threshold_f1_p50": 0.676539756461433,
+   "worst_tracks": [
+    {
+     "id": "josh_baker_jam_is_pumping_original_mix_85409296",
+     "f1": 0.20416666666666666
+    },
+    {
+     "id": "michael_jackson_babes_on_the_run_billie_jean_x_power_mashup_franco_lippi_mash_mix_85386856",
+     "f1": 0.20681818181818185
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.20814479638009054
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.22677165354330706
+    },
+    {
+     "id": "d_o_d_calvin_harris_sweet_nothing_2025_edit_extended_85409493",
+     "f1": 0.22764227642276422
+    }
+   ]
+  },
+  "snare/fast dB": {
+   "f1": 0.4682365392247652,
+   "precision": 0.3709285265143576,
+   "recall": 0.6347560975609756,
+   "lag_frames": 6,
+   "bands": [
+    4,
+    6
+   ],
+   "threshold": 17.150288623967572,
+   "delay_ms_p50": 9.687475641271703,
+   "per_track_f1_p10": 0.2304958001879335,
+   "per_track_f1_p50": 0.4805286343612335,
+   "own_threshold_f1_p50": 0.5495484120146171,
+   "worst_tracks": [
+    {
+     "id": "beltran_br_warning_original_mix_85387621",
+     "f1": 0.06191950464396285
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.06451612903225806
+    },
+    {
+     "id": "lmfao_party_rock_anthem_main_85445818",
+     "f1": 0.09836065573770493
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.1465201465201465
+    },
+    {
+     "id": "david_guetta_ft_kid_cudi_memories_2021_remix_dirty_extended",
+     "f1": 0.16828478964401294
+    }
+   ]
+  },
+  "snare/fast amp": {
+   "f1": 0.552496551724138,
+   "precision": 0.4488570147915733,
+   "recall": 0.718364418938307,
+   "lag_frames": 6,
+   "bands": [
+    5,
+    6
+   ],
+   "threshold": 0.23814511667825508,
+   "delay_ms_p50": 9.691361961415623,
+   "per_track_f1_p10": 0.3224004638577503,
+   "per_track_f1_p50": 0.5451471400939485,
+   "own_threshold_f1_p50": 0.6170577423596018,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_kid_cudi_memories_2021_remix_dirty_extended",
+     "f1": 0.20472440944881895
+    },
+    {
+     "id": "michael_jackson_babes_on_the_run_billie_jean_x_power_mashup_franco_lippi_mash_mix_85386856",
+     "f1": 0.20634920634920637
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.2068027210884354
+    },
+    {
+     "id": "obskur_seen_it_all_before_extended_mix_85408763",
+     "f1": 0.23076923076923075
+    },
+    {
+     "id": "cloonee_prospa_free_your_mind_extended_mix",
+     "f1": 0.2620320855614973
+    }
+   ]
+  },
+  "hat/levels": {
+   "f1": 0.9153808880161179,
+   "precision": 0.8798382154675818,
+   "recall": 0.9539160709065299,
+   "lag_frames": 2,
+   "bands": [
+    27,
+    31
+   ],
+   "threshold": 0.08564509473353299,
+   "delay_ms_p50": 24.195276238742736,
+   "per_track_f1_p10": 0.7661479215024266,
+   "per_track_f1_p50": 0.9318681318681319,
+   "own_threshold_f1_p50": 0.9580745341614907,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_akon_sexy_chick_dirty_extended",
+     "f1": 0.23353293413173656
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.3445378151260504
+    },
+    {
+     "id": "cloonee_prospa_free_your_mind_extended_mix",
+     "f1": 0.5570776255707762
+    },
+    {
+     "id": "james_hype_dots_per_inch_i_was_loving_you_ts7_remix_131",
+     "f1": 0.5888324873096447
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.7020109689213894
+    }
+   ]
+  },
+  "hat/raw dB": {
+   "f1": 0.8197567983705734,
+   "precision": 0.7537007312288211,
+   "recall": 0.898503734020783,
+   "lag_frames": 6,
+   "bands": [
+    30,
+    32
+   ],
+   "threshold": 14.144826187963915,
+   "delay_ms_p50": 18.395783162709733,
+   "per_track_f1_p10": 0.4378460120742412,
+   "per_track_f1_p50": 0.8282290279627164,
+   "own_threshold_f1_p50": 0.8897224306076519,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_akon_sexy_chick_dirty_extended",
+     "f1": 0.1386138613861386
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.16911764705882354
+    },
+    {
+     "id": "bobby_harvey_james_hype_sam_harper_waterfalls_extended_mix_85409466",
+     "f1": 0.20408163265306123
+    },
+    {
+     "id": "vera_blue_chris_lake_chemistry_extended_mix_85387241",
+     "f1": 0.2616033755274262
+    },
+    {
+     "id": "lmfao_party_rock_anthem_main_85445818",
+     "f1": 0.28770301624129935
+    }
+   ]
+  },
+  "hat/raw amp": {
+   "f1": 0.8992492189861937,
+   "precision": 0.854778839476016,
+   "recall": 0.9486007388311585,
+   "lag_frames": 6,
+   "bands": [
+    28,
+    32
+   ],
+   "threshold": 0.08217647779761662,
+   "delay_ms_p50": 21.30016425516601,
+   "per_track_f1_p10": 0.70368581141528,
+   "per_track_f1_p50": 0.9239130434782608,
+   "own_threshold_f1_p50": 0.9489932885906041,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_akon_sexy_chick_dirty_extended",
+     "f1": 0.24358974358974358
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.3942307692307693
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.5414847161572052
+    },
+    {
+     "id": "james_hype_dots_per_inch_i_was_loving_you_ts7_remix_131",
+     "f1": 0.5550239234449761
+    },
+    {
+     "id": "cloonee_prospa_free_your_mind_extended_mix",
+     "f1": 0.5922330097087379
+    }
+   ]
+  },
+  "hat/fast dB": {
+   "f1": 0.7973614646563539,
+   "precision": 0.738958829533855,
+   "recall": 0.8657878650968719,
+   "lag_frames": 6,
+   "bands": [
+    7,
+    8
+   ],
+   "threshold": 15.575231993759715,
+   "delay_ms_p50": 9.680313352561143,
+   "per_track_f1_p10": 0.43052615241347203,
+   "per_track_f1_p50": 0.8199711953912626,
+   "own_threshold_f1_p50": 0.8626865671641792,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_akon_sexy_chick_dirty_extended",
+     "f1": 0.13157894736842105
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.1568627450980392
+    },
+    {
+     "id": "vera_blue_chris_lake_chemistry_extended_mix_85387241",
+     "f1": 0.26523297491039427
+    },
+    {
+     "id": "bobby_harvey_james_hype_sam_harper_waterfalls_extended_mix_85409466",
+     "f1": 0.2869198312236287
+    },
+    {
+     "id": "james_hype_dots_per_inch_i_was_loving_you_ts7_remix_131",
+     "f1": 0.32982456140350874
+    }
+   ]
+  },
+  "hat/fast amp": {
+   "f1": 0.8814881941297891,
+   "precision": 0.8372504482964734,
+   "recall": 0.9306614930767799,
+   "lag_frames": 6,
+   "bands": [
+    7,
+    8
+   ],
+   "threshold": 0.16703608198084555,
+   "delay_ms_p50": 9.684309702080895,
+   "per_track_f1_p10": 0.6414746543778803,
+   "per_track_f1_p50": 0.9090909090909092,
+   "own_threshold_f1_p50": 0.9316666666666666,
+   "worst_tracks": [
+    {
+     "id": "david_guetta_ft_akon_sexy_chick_dirty_extended",
+     "f1": 0.254416961130742
+    },
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.37333333333333335
+    },
+    {
+     "id": "jennifer_lopez_ft_pitbull_on_the_floor_urban_mixes_dj_intro_clean_85745904",
+     "f1": 0.39999999999999997
+    },
+    {
+     "id": "cloonee_jocelyn_enriquez_xtc_extended_mix_85387509",
+     "f1": 0.46745562130177515
+    },
+    {
+     "id": "james_hype_dots_per_inch_i_was_loving_you_ts7_remix_131",
+     "f1": 0.5043478260869565
+    }
+   ]
+  },
+  "bass/levels": {
+   "f1": 0.5173557991212075,
+   "precision": 0.4041738067431428,
+   "recall": 0.7185826282698129,
+   "lag_frames": 1,
+   "bands": [
+    3,
+    5
+   ],
+   "threshold": 0.006107745206778761,
+   "delay_ms_p50": 12.178879510798879,
+   "per_track_f1_p10": 0.36908989680576954,
+   "per_track_f1_p50": 0.5040542922615899,
+   "own_threshold_f1_p50": 0.5170177861717722,
+   "worst_tracks": [
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.06158357771260997
+    },
+    {
+     "id": "chasewest_sweeth3art_extended_mix_85746242",
+     "f1": 0.19938962360122076
+    },
+    {
+     "id": "rihanna_ft_calvin_harris_we_found_love_original_extended_mix_85745509",
+     "f1": 0.2598967297762479
+    },
+    {
+     "id": "james_hype_lose_control_intro_edit_clean_57726259",
+     "f1": 0.28571428571428575
+    },
+    {
+     "id": "riordan_stanton_warriors_bring_me_down_extended_mix_85409492",
+     "f1": 0.30797433547204395
+    }
+   ]
+  },
+  "bass/raw dB": {
+   "f1": 0.4803590298887164,
+   "precision": 0.36179620713373295,
+   "recall": 0.7145074904913452,
+   "lag_frames": 6,
+   "bands": [
+    2,
+    6
+   ],
+   "threshold": 4.043130860990604,
+   "delay_ms_p50": 9.273702954459395,
+   "per_track_f1_p10": 0.3471554451864303,
+   "per_track_f1_p50": 0.47454546940911024,
+   "own_threshold_f1_p50": 0.48782394076511726,
+   "worst_tracks": [
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.0790960451977401
+    },
+    {
+     "id": "chasewest_sweeth3art_extended_mix_85746242",
+     "f1": 0.1336059986366735
+    },
+    {
+     "id": "rihanna_ft_calvin_harris_we_found_love_original_extended_mix_85745509",
+     "f1": 0.18699780861943024
+    },
+    {
+     "id": "riordan_stanton_warriors_bring_me_down_extended_mix_85409492",
+     "f1": 0.2601626016260163
+    },
+    {
+     "id": "omar_josh_baker_back_it_up_original_mix_85404027",
+     "f1": 0.268003646308113
+    }
+   ]
+  },
+  "bass/raw amp": {
+   "f1": 0.557094652072818,
+   "precision": 0.4388710181834428,
+   "recall": 0.7624970891873011,
+   "lag_frames": 1,
+   "bands": [
+    1,
+    5
+   ],
+   "threshold": 0.040428232170798634,
+   "delay_ms_p50": 6.390035408685435,
+   "per_track_f1_p10": 0.4432035862192169,
+   "per_track_f1_p50": 0.5487772135919586,
+   "own_threshold_f1_p50": 0.5640791132081568,
+   "worst_tracks": [
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.07787610619469026
+    },
+    {
+     "id": "chasewest_sweeth3art_extended_mix_85746242",
+     "f1": 0.16
+    },
+    {
+     "id": "rihanna_ft_calvin_harris_we_found_love_original_extended_mix_85745509",
+     "f1": 0.26214482126489463
+    },
+    {
+     "id": "james_hype_lose_control_intro_edit_clean_57726259",
+     "f1": 0.35294117647058826
+    },
+    {
+     "id": "sonny_fodera_d_o_d_poppy_baskcomb_think_about_us_extended_mix_85409220",
+     "f1": 0.40944881889763773
+    }
+   ]
+  },
+  "bass/fast dB": {
+   "f1": 0.45728546522137153,
+   "precision": 0.3268565522185268,
+   "recall": 0.7609252503298921,
+   "lag_frames": 1,
+   "bands": [
+    0,
+    1
+   ],
+   "threshold": 4.902206664756528,
+   "delay_ms_p50": 6.379873954792004,
+   "per_track_f1_p10": 0.30181321952247064,
+   "per_track_f1_p50": 0.45130691153429103,
+   "own_threshold_f1_p50": 0.4580964928791016,
+   "worst_tracks": [
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.06649282920469361
+    },
+    {
+     "id": "chasewest_sweeth3art_extended_mix_85746242",
+     "f1": 0.08765859284890426
+    },
+    {
+     "id": "rihanna_ft_calvin_harris_we_found_love_original_extended_mix_85745509",
+     "f1": 0.1437191442676906
+    },
+    {
+     "id": "james_hype_lose_control_intro_edit_clean_57726259",
+     "f1": 0.1769759450171821
+    },
+    {
+     "id": "james_hype_dots_per_inch_i_was_loving_you_ts7_remix_131",
+     "f1": 0.24140565317035906
+    }
+   ]
+  },
+  "bass/fast amp": {
+   "f1": 0.557435037601432,
+   "precision": 0.4386265712154444,
+   "recall": 0.7645152526585423,
+   "lag_frames": 1,
+   "bands": [
+    0,
+    1
+   ],
+   "threshold": 0.21159133815462866,
+   "delay_ms_p50": 9.279441089603324,
+   "per_track_f1_p10": 0.410292934290955,
+   "per_track_f1_p50": 0.5394714257833602,
+   "own_threshold_f1_p50": 0.5526664573323012,
+   "worst_tracks": [
+    {
+     "id": "pitbull_ft_ne_yo_afrojack_nayer_give_me_everything_extended_clean_mix_85745889",
+     "f1": 0.09371884346959122
+    },
+    {
+     "id": "chasewest_sweeth3art_extended_mix_85746242",
+     "f1": 0.12982744453574363
+    },
+    {
+     "id": "rihanna_ft_calvin_harris_we_found_love_original_extended_mix_85745509",
+     "f1": 0.19601837672281774
+    },
+    {
+     "id": "james_hype_lose_control_intro_edit_clean_57726259",
+     "f1": 0.24907521578298397
+    },
+    {
+     "id": "sonny_fodera_d_o_d_poppy_baskcomb_think_about_us_extended_mix_85409220",
+     "f1": 0.3612261806130903
+    }
+   ]
+  }
+ },
+ "analyzer_tuning": {
+  "range_average_s": 0.4,
+  "flux_average_s": 0.5,
+  "onset_min_jump": 0.02,
+  "onset_deviations": 2.5,
+  "onset_refractory_s": 0.1,
+  "bass_hit_rise": 0.1,
+  "bass_hit_refractory_s": 0.12
+ }
+}

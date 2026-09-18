@@ -16,3 +16,9 @@ Control/presets/
 
 # Calibration audio: the user's own tracks, never committed (only band levels are)
 calibration/audio/
+
+# Music library profile: stems and per-track caches come from the user's tracks (only reports are committed)
+calibration/library/
+
+# Environment for sim/separate_stems.py (PyTorch + Demucs)
+.venv-labels/
