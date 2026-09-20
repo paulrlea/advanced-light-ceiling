@@ -22,3 +22,11 @@ calibration/library/
 
 # Environment for sim/separate_stems.py (PyTorch + Demucs)
 .venv-labels/
+
+# KiCad: per-user window state, lock files, local history and backups
+Hardware/kicad/**/*.kicad_prl
+Hardware/kicad/**/~*.lck
+Hardware/kicad/**/.history/
+Hardware/kicad/**/*-backups/
+Hardware/kicad/**/*.bak
+Hardware/kicad/**/fp-info-cache

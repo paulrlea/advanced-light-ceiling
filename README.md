@@ -46,6 +46,9 @@ recordings/     band recordings saved from the simulator (created on first recor
 
 ## Hardware
 
+Controller PCB (schematic done, board layout not started): [Hardware/PCB_PLAN.md](Hardware/PCB_PLAN.md)
+has the decisions, nets, Teensy pin map and the KiCad project and library in `Hardware/kicad/`.
+
 ### Front end (per channel; L → pin 14 / A0, R → pin 15 / A1)
 
 ```
