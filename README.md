@@ -24,6 +24,7 @@ sim/
   sources.py    band sources: synthetic music, live Teensy, PC audio loopback, recordings
   dsp.py        numpy port of the Visualizer band processing (for the PC audio source)
   music_profile.py  music library profile: drum labels from stems, detector scores (calibration/README.md)
+  fingerprint.py  track identification by audio fingerprint, evaluated on the library (calibration/README.md)
   music_labels.py   its labelling rules; separate_stems.py makes the Demucs stems (runs in .venv-labels)
   calibrate.py  effect and analyzer metrics on segments of real tracks (calibration/README.md)
   presets.py    effect presets
@@ -359,6 +360,15 @@ family of simple detectors against the labels, on the levels the analyzer gets t
 inputs it could be given instead (the band powers before smoothing, and a short 12 ms FFT). Workflow,
 label rules, what the numbers mean and the results so far:
 [calibration/README.md](calibration/README.md#library-profile-simmusic_profilepy).
+
+**Track identification** (`sim/fingerprint.py`): groundwork for an auto mode that knows which track
+is playing. Shazam-style landmark fingerprints computed from the Teensy's own FFT frames, matched
+against the library under DJ-style speed changes, EQ and blends. Measured 2026-09-18 on the 78-track
+library: clean audio identifies in 1.5 s (median), no wrong answers and no false positives on unknown
+tracks; key-locked tempo changes take 4.5–6.5 s and miss 17–35%; the database is 155 kB per track.
+Method, tables and what they mean for the Teensy vs. the Potato:
+[calibration/README.md](calibration/README.md#track-identification-simfingerprintpy) and
+[calibration/results/fingerprint.md](calibration/results/fingerprint.md).
 
 **Learned drum detection** (`effects/src/lc/DrumModel.*`, `sim/detector_lab.py`, `sim/export_drum_model.py`):
 `lc::AudioAnalyzer` runs three boosted-tree models (kick, snare/clap, hat) on the band levels, trained

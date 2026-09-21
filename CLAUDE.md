@@ -59,6 +59,10 @@ results, gotchas and open items. This file only covers how to operate in this en
   `sim/detector_lab.py` features or the training and re-export with `sim/export_drum_model.py`
   (venv), then rebuild, `report --analyzer-only`, and the Teensy compile check. Never hand-edit the
   header. `lc::DrumModel::computeFeatures` must stay in step with `detector_lab.features()`.
+- **Track identification** (`sim/fingerprint.py`, see `calibration/README.md`): `build` caches
+  fingerprints per profile in `calibration/library/fingerprints/` (3 min); `eval` takes ~25 min and
+  dumps raw rows there, so change decision settings with `report <name>` instead of rerunning. Write
+  results to `calibration/results/fingerprint.md`.
 - **Two clocks:** audio frames (86/s) and LED frames (the layout's data limit, ~258/s by default)
   run independently in `lc::Show` and the simulator. Sources return `new_frames(t)`; the stats line
   shows `LEDs / audio / screen` rates. `sim/native/surface.cpp` draws the image and is sim-only.

@@ -6,6 +6,7 @@ Two tools, two questions:
 |---|---|---|---|
 | `sim/music_profile.py` (below) | Can the ceiling find the kicks, snares, hats and bass notes in this DJ's music, and what would it take? | whole tracks of a library | drum hits labelled from separated stems |
 | `sim/calibrate.py` ([further down](#calibration-set)) | How does each effect look on real music? | 30 s segments | a beat grid |
+| `sim/fingerprint.py` ([below](#track-identification-simfingerprintpy)) | Can the ceiling tell which track is playing, how fast, at what memory cost? | whole tracks of a library | the library itself, with tracks held out |
 
 Use the profile to design and tune detection; use the calibration set to see what the effects do with it.
 
@@ -133,6 +134,45 @@ same features and walks the trees on the Teensy and in the simulator. Then
 analyzer (remember those tracks trained the model, so read the out-of-fold numbers from
 `detector_lab.py` for what to expect on new music), and the Teensy compile check from the README
 proves it still fits. `--analyzer kick_model=0` scores the old `bassRise` rule for comparison.
+
+## Track identification (`sim/fingerprint.py`)
+
+Groundwork for an auto mode: if the ceiling knows which track is playing and where in it, it can
+use pre-computed song data (drops, sections, drum hits) instead of guessing. This tool answers
+whether that identification can come from the audio alone, with the FFT the Teensy already computes,
+and what it costs. No DJ-software integration is assumed.
+
+```
+python sim/fingerprint.py build "C:/Users/garre/Music/TestTracks"   # fingerprint the library (3 min, cached)
+python sim/fingerprint.py stats                                     # database size, what a BPM prior would keep
+python sim/fingerprint.py eval --save lean                          # identification test (~25 min)
+python sim/fingerprint.py report lean --margin 3 --fp-quantile 0.98 # other decision settings, no rerun
+python sim/fingerprint.py position                                  # does the match also give the place in the track? (3 min)
+python sim/fingerprint.py tempo                                     # live BPM estimator vs. the labelled BPM
+```
+
+**Method** (Wang 2003, the Shazam scheme, on the Teensy's own spectrogram): spectral peaks are
+paired into (anchor bin, bin difference, frame difference) hashes; the database holds every hash of
+every track with its position. Live hashes are looked up, each match votes for (track, offset), and a
+real match piles votes on one offset. A DJ's speed change scales the frame differences (and the
+bins, without key lock), so the lookup is repeated under speed hypotheses (`none`, `stretch`
+= ±8% key-locked, `both` = plus resampling) with ±1 frame tolerance. Two profiles: `lean` (~60
+hashes/s) and `dense` (~105/s).
+
+**What `eval` does:** holds 10 tracks out of the database (with their duplicate recordings, which
+the matcher finds first), plays 4 excerpts of every track under DJ-style conditions (clean, key-locked
+±8% and +4% by phase vocoder and by WSOLA, resampled +8%, bass cut, blended with another track at
+0 and −6 dB), and scores every 0.5 s. The decision threshold is set so that no held-out excerpt ever
+fires, so false positives are 0% by construction and the cost shows up as time to identify. Raw rows
+are dumped next to the fingerprints so `report` can try other margins and quantiles.
+
+**Results:** [results/fingerprint.md](results/fingerprint.md). In short (2026-09-18, lean profile):
+clean audio identifies in 1.5 s median with no wrong answers; a bass kill costs nothing; blends
+resolve to one of the two tracks 80% of the time; key-locked tempo changes are the weak spot
+(65–83% found, 4.5–6.5 s, depending on the stretching algorithm); the match also gives the position
+in the track to 3 ms (36 ms under a tempo change), except in 4% of cases where it lands a whole
+number of bars away on an identical loop, which a near-tied second pile gives away; the database is
+155 kB per track, and matching is 11–330 ms per 10 s of audio on the PC depending on the hypothesis set.
 
 ---
 
