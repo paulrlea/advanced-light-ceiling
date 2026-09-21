@@ -32,13 +32,14 @@ STUB = 2.54
 POWER_STUB = 12.7      # on modules and connectors: carries the boxed power label clear of the signal names
 
 FP_R = "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal"
-FP_FILM = "Capacitor_THT:C_Rect_L7.2mm_W4.5mm_P5.00mm_FKS2_FKP2_MKS2_MKP2"
+FP_FILM = "Capacitor_THT:C_Rect_L7.2mm_W5.5mm_P5.00mm_FKS2_FKP2_MKS2_MKP2"   # WIMA MKS2 1u/63V is 5 mm wide
 FP_CER = "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm"
-FP_EL10 = "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm"
+FP_EL10 = "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm"          # also the 1 uF coupling capacitors
+FP_DIODE = "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal"     # BAT85 / BAT43 / 1N5711
 FP_EL100 = "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
 FP_WIRE = "Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm_Relief"
 FP_HDR = "Connector_PinHeader_2.54mm:PinHeader_1x%02d_P2.54mm_Vertical"
-FP_TERM = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal"
+FP_TERM = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
 FP_TP = "TestPoint:TestPoint_THTPad_D1.5mm_Drill0.7mm"
 FP_HOLE = "MountingHole:MountingHole_3.2mm_M3"
 
@@ -186,7 +187,8 @@ part("J13", "Connector_Generic:Conn_01x24", "Breakout left (USB end = 1)", FP_HD
      {str(k): u1[str(k)] for k in range(1, 25)}, "conn", pwr="label")
 part("J14", "Connector_Generic:Conn_01x24", "Breakout right (USB end = 1)", FP_HDR % 24, (99.06, 205.74),
      {str(k): u1[str(49 - k)] for k in range(1, 25)}, "conn", pwr="label")
-for i, net in enumerate(["VBIAS", "AIN_L", "AIN_R", "I2S_MCLK", "+5V_A", "GND"]):
+# AIN_L, AIN_R and I2S_MCLK are reachable on the breakout rows, and a test point would add a stub to the clock
+for i, net in enumerate(["VBIAS", "+5V_A", "GND"]):
     part(f"TP{i + 1}", "Connector:TestPoint", net, FP_TP, (30.48 + i * 15.24, 256.54), {"1": net}, "tp")
 for i in range(4):
     part(f"H{i + 1}", "Mechanical:MountingHole", "M3", FP_HOLE, (38.1 + i * 20.32, 276.86), {}, "hole")
@@ -226,6 +228,11 @@ def hpart(ref, sym, value, fp, at, left, right, **kw):
     part(ref, f"Device:{sym}", value, fp, at, {"1": left, "2": right}, "hpass", rot=90, **kw)
 
 
+def hpart_plus_right(ref, sym, value, fp, at, left, right, **kw):
+    """Horizontal polarised part with pin 1 (+) on the right."""
+    part(ref, f"Device:{sym}", value, fp, at, {"1": right, "2": left}, "hpass", rot=270, **kw)
+
+
 # Audio input and analog front end, one drawn row per channel, signal left to right:
 # jack -> R 100k to GND -> attenuator (series, shunt) -> C 1u -> R 100k to VBIAS -> R 10k -> C 1n, clamp -> ADC
 part("J1", "Connector_Generic:Conn_01x03", "Audio in L/GND/R", FP_HDR % 3, (132.08, 78.74),
@@ -234,37 +241,40 @@ W(pin("J1", "2"), (149.86, 78.74))
 PWR("GND", (149.86, 78.74))
 
 
-def channel(s, y0, jack, r_jack, r_ser, r_att, c_in, r_bias, r_lp, c_lp, d):
+def channel(s, y0, jack, r_jack, r_ser, r_att, c_in, r_bias, r_lp, c_lp, d_hi, d_lo):
     jk, inn, fe, ain = f"JACK_{s}", f"IN_{s}", f"FE_{s}", f"AIN_{s}"
     two_pin(r_jack, "R", "100k", FP_R, (152.4, y0 + 6.35), jk, "GND")
     hpart(r_ser, "R", "0R", FP_R, (165.1, y0), jk, inn)
     two_pin(r_att, "R", "4k7 (DNP)", FP_R, (177.8, y0 + 6.35), inn, "GND", dnp=True)
-    hpart(c_in, "C", "1u film", FP_FILM, (193.04, y0), inn, fe)
+    # electrolytic: the biased side sits at 1.65 V and the input side at 0 V, so + faces the bias
+    hpart_plus_right(c_in, "C_Polarized", "1u 50V", FP_EL10, (193.04, y0), inn, fe)
     two_pin(r_bias, "R", "100k", FP_R, (205.74, y0 - 6.35), "VBIAS", fe)
     hpart(r_lp, "R", "10k", FP_R, (218.44, y0), fe, ain)
     two_pin(c_lp, "C", "1n", FP_CER, (231.14, y0 + 6.35), ain, "GND")
-    part(d, "Diode:BAT54S", "BAT54S", "Package_TO_SOT_SMD:SOT-23", (246.38, y0 - 7.62),
-         {"1": "GND", "2": "+3V3", "3": ain}, "diode")
+    # clamps, cathode up on both: pin to +3V3 above the line, GND to pin below it
+    part(d_hi, "Diode:BAT85", "BAT85", FP_DIODE, (241.3, y0 - 6.35), {"1": "+3V3", "2": ain}, "vpass", rot=270)
+    part(d_lo, "Diode:BAT85", "BAT85", FP_DIODE, (251.46, y0 + 6.35), {"1": ain, "2": "GND"}, "vpass", rot=270)
 
     jx, jy = pin("J1", jack)
     W((jx, jy), (142.24, jy), (142.24, y0))
     hline(y0, 142.24, pin(r_ser, "1")[0], taps=[152.4])
     W((152.4, y0), pin(r_jack, "1"))
     L(jk, (144.78, y0))
-    hline(y0, pin(r_ser, "2")[0], pin(c_in, "1")[0], taps=[177.8])
+    hline(y0, pin(r_ser, "2")[0], pin(c_in, "2")[0], taps=[177.8])
     W((177.8, y0), pin(r_att, "1"))
     L(inn, (180.34, y0))
-    hline(y0, pin(c_in, "2")[0], pin(r_lp, "1")[0], taps=[205.74])
+    hline(y0, pin(c_in, "1")[0], pin(r_lp, "1")[0], taps=[205.74])
     W((205.74, y0), pin(r_bias, "2"))
     L(fe, (198.12, y0))
-    hline(y0, pin(r_lp, "2")[0], 259.08, taps=[231.14, 246.38])
+    hline(y0, pin(r_lp, "2")[0], 259.08, taps=[231.14, 241.3, 251.46])
     W((231.14, y0), pin(c_lp, "1"))
-    W((246.38, y0), pin(d, "3"))
+    W((241.3, y0), pin(d_hi, "2"))
+    W((251.46, y0), pin(d_lo, "1"))
     L(ain, (259.08, y0))
 
 
-channel("L", 53.34, "1", "R1", "R3", "R5", "C1", "R7", "R9", "C3", "D1")
-channel("R", 104.14, "3", "R2", "R4", "R6", "C2", "R8", "R10", "C4", "D2")
+channel("L", 53.34, "1", "R1", "R3", "R5", "C1", "R7", "R9", "C3", "D1", "D2")
+channel("R", 104.14, "3", "R2", "R4", "R6", "C2", "R8", "R10", "C4", "D3", "D4")
 
 # Bias: 3.3 V -> R11 -> VBIAS -> R12 -> GND, C5 across R12
 BY = 149.86
@@ -340,15 +350,15 @@ TEXTS = [
     ((25.4, 48.26), "TEENSY 4.1 (socketed, USB power)", 1.6),
     ((25.4, 137.16), "HEADERS, TEST POINTS, MOUNTING", 1.6),
     ((25.4, 168.91), "BREAKOUT  every Teensy pin, used or not, for retrofits and probing.\n"
-                     "Place each header 2.54 mm outside its socket row, pin 1 at the USB end.", 1.5),
+                     "Place each header 5.08 mm outside its socket row (2.54 would sit under the Teensy board edge), pin 1 at the USB end.", 1.5),
     ((25.4, 246.38), "TEST POINTS", 1.5),
     ((25.4, 269.24), "MOUNTING HOLES  M3, no electrical connection", 1.5),
     ((127.0, 31.75), "AUDIO INPUT and ANALOG FRONT END   (the front end is optional if the PCM1808 is fitted)\n"
                      "IN_L / IN_R also feed the PCM1808.  AIN_L / AIN_R go to Teensy A0 / A1.  "
-                     "R1/R2 = README R1.  D1/D2 clamp the pin to 0..3.3 V.\n"
+                     "R1/R2 = README R1.  D1..D4 (BAT85 or BAT43, 1N5711) clamp the pin to 0..3.3 V.\n"
                      "R3..R6 = attenuator: 0R + empty for PC audio; 4k7 + 4k7 for a DJ mixer (-6 dB), "
                      "and then C3/C4 become 820p.\n"
-                     "C1/C2 + R7/R8 (README C1, R2): high-pass 1.6 Hz.   R9/R10 + C3/C4 (README R3, C2): "
+                     "C1/C2 (electrolytic, + to the biased side) + R7/R8 (README C1, R2): high-pass 1.6 Hz.   R9/R10 + C3/C4 (README R3, C2): "
                      "low-pass 15.9 kHz.", 1.5),
     ((146.05, 137.16), "BIAS  VBIAS = 1.65 V\n(README RB1, RB2, CB)", 1.5),
     ((187.96, 132.08), "5 V FILTER for the PCM1808 analog supply\n(corner about 160 Hz)", 1.5),
@@ -404,7 +414,7 @@ def symbol_instance(ref, lib_id, value, fp, at, rot, unit, pins, fields, dnp=Fal
          f'(exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) '
          f'(dnp {"yes" if dnp else "no"}) (uuid "{uid("sym", ref, unit)}")\n',
          # a field's stored angle is relative to the symbol, so a rotated part needs 90 to read level
-         prop("Reference", ref, rx, ry, hide_ref, rj, rot), prop("Value", value, vx, vy, False, vj, rot),
+         prop("Reference", ref, rx, ry, hide_ref, rj, rot % 180), prop("Value", value, vx, vy, False, vj, rot % 180),
          prop("Footprint", fp, at[0], at[1], True), prop("Datasheet", "", at[0], at[1], True),
          prop("Description", descr, at[0], at[1], True)]
     s += [f'\t\t(pin "{n}" (uuid "{uid("pin", ref, unit, n)}"))\n' for n in pins]

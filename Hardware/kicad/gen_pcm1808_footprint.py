@@ -64,7 +64,8 @@ for y, name in zip(LEFT_Y, LEFT):
 
 l, t, r, b = EDGE
 out.append(rect(l, t, r, b, "F.Fab", 0.1))
-out.append(rect(l - 0.15, t - 0.15, r + 0.15, b + 0.15, "F.SilkS", 0.12))
+# silk sits clear of the header pads, which are only 0.65 mm inside the module edge
+out.append(rect(l - 0.15, t - 0.6, r + 0.15, b + 0.4, "F.SilkS", 0.12))
 out.append(rect(l - 0.5, t - 1.2, r + 0.5, b + 1.2, "F.CrtYd", 0.05))   # sockets overhang top/bottom
 out.append(text("BCK", 0, 2.6, "F.SilkS", 90))
 out.append(text("5V", 5 * P, ROW_GAP - 2.2, "F.SilkS", 90))

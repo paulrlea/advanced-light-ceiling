@@ -100,6 +100,19 @@ results, gotchas and open items. This file only covers how to operate in this en
 - **Another session may be working in `Control/panel/`:** check `git log` before editing, keep
   changes tight, and commit promptly.
 
+## Controller PCB (Hardware/)
+- **Read `Hardware/PCB_PLAN.md` first:** decisions, nets, pin map, designators, what was verified.
+  `Hardware/PARTS_ORDER.md` has the parts and what each footprint needs.
+- **The KiCad board and schematic are hand-edited now** (the user added a silkscreen graphic in
+  KiCad on 2026-09-20). **Never run `gen_schematic.py`, `gen_board.py` or `route_board.py` against
+  the project files again:** they rebuild from scratch and would wipe those edits. They stay as a
+  record of how the design was built; use `--out` into a scratch copy if one is ever needed.
+- **Check instead of trusting:** `kicad-cli sch erc`, `kicad-cli pcb drc --schematic-parity` and
+  `kicad-cli pcb render` (in `C:\Program Files\KiCad\10.0\bin`) work headless. Never write to a
+  KiCad file while `~<name>.lck` exists beside it (the editor has it open).
+- **After any board change** the Gerbers in `Hardware/fab/` are stale; re-export them (the commands
+  are in the plan) before anyone orders.
+
 ## Conventions
 - **Compatibility:** keep ADC_Check working as the diagnostic sketch, and keep the `RAW0` format
   identical in both sketches so `spectrum.py raw` works with either.
