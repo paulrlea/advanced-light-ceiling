@@ -114,6 +114,9 @@ results, gotchas and open items. This file only covers how to operate in this en
 - **Check instead of trusting:** `kicad-cli sch erc`, `kicad-cli pcb drc --schematic-parity` and
   `kicad-cli pcb render` (in `C:\Program Files\KiCad\10.0\bin`) work headless. Never write to a
   KiCad file while `~<name>.lck` exists beside it (the editor has it open).
+- **Enclosure:** `Hardware/enclosure/enclosure.py` (build123d, run with `.venv-cad`) writes the
+  printable base/cover; `--check` tests them against dummy boards. It reads nothing from KiCad, so
+  if the board's holes or edge parts move, update its parameters. See its README.
 - **After any board change** the Gerbers in `Hardware/fab/` are stale; re-export them (the commands
   are in the plan) before anyone orders.
 

@@ -30,3 +30,8 @@ Hardware/kicad/**/.history/
 Hardware/kicad/**/*-backups/
 Hardware/kicad/**/*.bak
 Hardware/kicad/**/fp-info-cache
+
+# Environment for Hardware/enclosure/enclosure.py (build123d)
+.venv-cad/
+# Enclosure preview renders and dummy meshes (regenerable)
+Hardware/enclosure/out/preview/
