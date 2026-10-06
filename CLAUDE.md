@@ -14,15 +14,26 @@ results, gotchas and open items. This file only covers how to operate in this en
   the output (`Memory Usage on Teensy 4.1` = built), not by that record.
 
 ## Working with the board
-- **Build and flash** from the repo root: `arduino-cli compile --upload Visualizer` (or `ADC_Check`).
-  The Visualizer sketch is what's normally flashed.
-- **Serial port:** COM3 is exclusive. Close `visualizer.py`/`spectrum.py` before running another
-  script that opens the port.
+- **Build and flash** from the repo root: `arduino-cli compile --upload --library effects Visualizer`
+  (or `arduino-cli compile --upload ADC_Check`). The Visualizer sketch is what's normally flashed:
+  it is also the LED ceiling firmware, so flashing anything else turns the lights off. `--library
+  effects` is required because it builds `effects/`. If the upload can't find the board, its USB
+  path changed: `arduino-cli board list`, then fix `default_port` in the sketch's `sketch.yaml`.
+- **The lights are live:** the Teensy drives the installed ceiling. Brightness boots at 0.25; test
+  with modest brightness, and only hold the strobe briefly (photosensitivity, README).
+- **Serial port:** COM3 is exclusive. Close `visualizer.py`/`spectrum.py`, or the simulator's Teensy
+  link (`--teensy` / *Drive the Teensy*), before running another script that opens the port or flashing.
 - **Helper code:** reuse `tools/spectrum.py` for serial code: `find_port`, `open_quiet`,
   `read_exact`, `sync_to`, `read_raw`, `analyze`. Before sending commands, put the sketch in
   quiet mode (`q`) and flush input.
-- **Unexpected Visualizer output:** send `i` to check params, timing, overruns and
-  normalization offsets.
+- **Unexpected Visualizer output:** send `i` to check params, timing, overruns,
+  normalization offsets, LED frame rate and what the show is running.
+- **Firmware commands:** line commands must not start with `b a q i c r` (those act at once at the
+  start of a line). The command replies must stay the same as `sim/control_server.py`'s, because the
+  panel and `sim/ceiling_link.py` read both alike. After changing `Visualizer.ino`'s commands, run
+  the panel checks plus `main.py --link teensy`.
+- **Layout:** the firmware's `ceilingGrid()` must match `sim/layouts/default.json` (strip count,
+  spacing, origin, `reverse_strips`, `reverse_along`). Change both together.
 
 ## Testing with real audio
 - **Audio path:** the PC headphone jack is wired into the analog front end, so audio this PC
@@ -82,6 +93,12 @@ results, gotchas and open items. This file only covers how to operate in this en
   the README.
 - **Hot-reload testing:** run the simulator as a subprocess, edit a source file mid-run, and
   always restore the file afterwards.
+- **Driving the ceiling:** `--teensy` (or *Drive the Teensy*) makes the simulator the ceiling's
+  controller in place of the Potato (`sim/ceiling_link.py`; README -> Driving the ceiling). Every
+  control change goes through `_tell` / `_forward_effect`. Anything that sets engine state for
+  another reason (hot reload, adopting the ceiling's state) runs under `mirror_pause`, so nothing
+  echoes back. To test without the window, build `Simulator` offscreen (`QT_QPA_PLATFORM=offscreen`)
+  and pump events. It changes what the real lights show, so leave the ceiling as you found it.
 
 ## Control panel (Control/)
 - **Checks, all headless or self-closing:** `python Control/panel/panel_check.py` (model and MIDI

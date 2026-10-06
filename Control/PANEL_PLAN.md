@@ -176,23 +176,27 @@ firmware will have to do. `—` means nothing to do for that target.
 
 ### Commands
 
+**The Teensy column was built on 2026-10-05** in `Visualizer/Visualizer.ino`, which is now also the
+LED firmware (README -> LED output). Until the Potato is wired up, `python sim/simulator.py --teensy`
+stands in for it, and relays a panel on its control port.
+
 | Command | Meaning | Simulator | Teensy firmware |
 |---|---|---|---|
-| `set fx.<name> <value>` | A parameter of the **selected** effect, by name | **Done** | **To build.** Find the parameter on the current effect by name (`Effect::findParam`), clamp and snap as `setParam` already does |
+| `set fx.<name> <value>` | A parameter of the **selected** effect, by name | **Done** | **Done** |
 | `set <name> <value>` | Visualizer tuning: `range`, `gamma`, `attack`, `release`, `norm`, `normtime` | **Done** (needs `--source pc`, which runs the same DSP) | **Exists** |
-| `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **To build.** `Show::render` already takes it |
-| `set strobe_bpm <40-1000>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **To build:** call `Show::setStrobeBpm` |
-| `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | **Done** | **To build:** call `Show::setStrobe` |
-| `effect <index>` | Select an effect by its index in the registry. The reply adds `# report palette N` | **Done** | **To build.** `Show::selectEffect`, then report `Show::palette()` |
-| `set palette <0-24>` | Global palette. Sent by the keys | **Done** | **To build:** `Show::setPalette` |
-| `set color_mode <0-3>` | On effect change: 0 defaults, 1 hold, 2 random, 3 cycle | **Done** | **To build:** `Show::setColorMode` |
-| `set color_cycle_s <5-600>` | Cycle mode: seconds per palette | **Done** | **To build:** `Show::setColorCycleS` |
-| `trigger <1\|0> [velocity]` | The selected effect's trigger, pad B8 press (velocity 0-1) and release | **Done** | **To build:** `Show::setTrigger` |
-| `# report <setting> <value>` | Device → panel: a value the device changed by itself (random palette). The panel applies it without replying | **Done** | **To build** with `effect` |
-| `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **To build.** EEPROM, README prerequisite |
-| `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **To build.** README prerequisite; retires the generated catalog |
-| `hello` | One line: device, protocol, catalog fingerprint, session id, uptime since ready, whether it is still waiting for a panel | **Done** | **To build.** `lc::catalogHash()` already computes the fingerprint; the session id must change on every boot |
-| `state` | Live values only, ending with `# end`: selected effect, every setting, whether the state is saved | **Done** | **To build.** The same values `list` reports |
+| `set brightness <0-1>` | Master brightness, applied after the effect | **Done** | **Done** |
+| `set strobe_bpm <40-1000>` | Strobe rate. Sent when the strobe starts, and whenever K1 moves | **Done** | **Done** |
+| `set strobe <0\|1>` | Strobe on/off. Sent on pad A5 press and release | **Done** | **Done** |
+| `effect <index>` | Select an effect by its index in the registry. The reply adds `# report palette N` | **Done** | **Done** |
+| `set palette <0-24>` | Global palette. Sent by the keys | **Done** | **Done** |
+| `set color_mode <0-3>` | On effect change: 0 defaults, 1 hold, 2 random, 3 cycle | **Done** | **Done** |
+| `set color_cycle_s <5-600>` | Cycle mode: seconds per palette | **Done** | **Done** |
+| `trigger <1\|0> [velocity]` | The selected effect's trigger, pad B8 press (velocity 0-1) and release | **Done** | **Done** |
+| `# report <setting> <value>` | Device → panel: a value the device changed by itself (random palette). The panel applies it without replying | **Done** | **Done** |
+| `save` | Store the live state so the ceiling boots as it was | — (refused, with a reason) | **Done.** EEPROM, every effect's parameters included |
+| `list` | Describe every setting and effect: name, min, max, default, step, value, unit, description | **Done**, plus the audio source and whether sound settings are live | **Done** |
+| `hello` | One line: device, protocol, catalog fingerprint, session id, uptime since ready, whether it is still waiting for a panel | **Done** | **Done.** The session id comes from the inputs' noise at boot |
+| `state` | Live values only, ending with `# end`: selected effect, every setting, whether the state is saved | **Done** | **Done** |
 | `q`, `i` | Quiet on connect; info for the status bar | — | **Exists** |
 
 **Effect indices must match `lc::kEffects` order** in `effects/src/lc/Effects.cpp`, which is also
@@ -419,7 +423,7 @@ Two things were needed to get there, and both matter for anything added later:
 | 2 | Tune the Visualizer from the MPK over `TeensyLink` using the existing `set` | PC + Teensy | Sound page works. `i` shows no extra overruns or dropped frames during a joystick/knob flood |
 | 3 | Potato smoke test with milestone 1–2 code | Potato | **Part done 2026-09-15:** panel runs fullscreen on `linuxfb`, checks pass, CPU as measured above. Still to do with hardware attached: MIDI port name, first-message drop, serial port |
 | 4 | Effect control via `SimLink`: simulator accepts `effect` / `set fx.*` over a socket | PC | **Done 2026-09-15.** `simlink_check.py` passes: pad selects the effect, knobs change its parameters, the simulator's exit report shows the values. Still to try: the Potato's panel driving the PC simulator over the network |
-| 5 | Teensy protocol additions (`list`, `effect`, `save`, reduced `b`) with the LED firmware | Teensy | Panel builds its pages from `list`. Ceiling boots in its saved state |
+| 5 | Teensy protocol additions (`list`, `effect`, `save`, reduced `b`) with the LED firmware | Teensy | **Commands done 2026-10-05:** the panel (`--link teensy`) mirrors the ceiling, which boots in its saved state. Still to do: the panel building its pages from `list`; a reduced `b` |
 | 6 | Deployment hardening: kiosk boot, systemd, read-only root | Potato | Survives a power pull mid-use |
 
 ## Open questions

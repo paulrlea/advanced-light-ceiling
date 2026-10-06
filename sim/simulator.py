@@ -8,6 +8,8 @@
   python sim/simulator.py --layout sim/layouts/x.json --effect "Bass ripple"
   python sim/simulator.py --duration 12 --screenshot shot.png # automated check: run, save window, exit
                                                               # (the first build takes ~5-8 s of that)
+  python sim/simulator.py --teensy                            # drive the Teensy LED firmware (in place of
+                                                              # the Potato) and render from its audio
 
 Saving any file under effects/src/ (or sim/native/) rebuilds the effect DLL and
 hot-reloads it without restarting; compile errors show in the panel and the
@@ -26,6 +28,7 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+import ceiling_link
 import control_server
 import dsp
 import layout as layouts
@@ -70,6 +73,7 @@ def _palette_icon(colors, width=64, height=12):
 
 BOOT_WAIT_S = 1.5
 BOOT_WAIT_GRACE_S = 1.0  # a panel is connected but hasn't spoken yet: give it a moment
+RESTART_MARGIN_S = 2.0   # uptime difference that counts as "one of us just restarted" (as the panel's)
 HISTORY_S = 10.0
 
 
@@ -169,12 +173,23 @@ class Simulator(QtWidgets.QMainWindow):
         # the effect DLL, where a Teensy is ready as soon as it boots. The panel compares that
         # uptime with its own to decide who restarted, so it has to mean the same thing on both.
         self.ready_at = None
+        # The Teensy LED firmware, driven from here in place of the control panel (ceiling_link).
+        self.ceiling = None
+        self.ceiling_session = None    # the Teensy's session id when we last synced with it
+        self.ceiling_note = ""
+        self.mirror_pause = 0          # > 0 while changes come *from* the ceiling, or a hot reload
+        self.teensy_sound = {}         # the Teensy's Visualizer tuning, as last read or sent
+        # An effect chosen on the command line goes to the ceiling even if it has been up longer.
+        self.ceiling_push_first = bool(args.effect)
 
         self.analyzer_overrides = list(getattr(args, "analyzer", None) or [])
         self._build_ui()
         self._load_layout_into_form()
         self._first_build()
-        if args.source != "synthetic":
+        if getattr(args, "teensy", False):
+            self.ceiling_port = args.teensy_port
+            self.ceiling_check.setChecked(True)     # also takes the Teensy's band stream as the audio
+        if args.source not in ("synthetic", "teensy") or (args.source == "teensy" and not self.ceiling):
             self._set_source(args.source)
         if args.set and self.engine:
             self._apply_param_overrides(args.set)
@@ -241,6 +256,9 @@ class Simulator(QtWidgets.QMainWindow):
             return f"ok trigger {1 if down else 0}"
         if word == "save":
             # The panel keeps presets itself; saving live state is the Teensy's job (PANEL_PLAN).
+            if self.ceiling is not None:
+                self.ceiling.command("save")
+                return "ok save sent to the Teensy"
             return "err the simulator has nothing to save to; the Teensy owns 'save'"
         if word == "set":
             name, _, value = rest.partition(" ")
@@ -306,6 +324,12 @@ class Simulator(QtWidgets.QMainWindow):
             self._rebuild_param_controls()
             return f"ok {name} {self.engine.params()[index]['value']:g}"
         if name in dsp.PARAM_INFO:
+            if self.ceiling is not None:  # the ceiling runs the real DSP: send it there
+                lo, hi, _, _ = dsp.PARAM_INFO[name]
+                self._teensy_sound_changed(name, max(lo, min(hi, value)))
+                if not isinstance(self.source, sources.PcAudioSource):
+                    self._build_dsp_controls()
+                    return f"ok {name} {self.teensy_sound[name]:g} (sent to the Teensy)"
             if not isinstance(self.source, sources.PcAudioSource):
                 # Only --source pc runs the Visualizer DSP. Keep the value so the panel's sound
                 # page works anyway; it is applied if a PC audio source is selected later.
@@ -343,11 +367,8 @@ class Simulator(QtWidgets.QMainWindow):
         lines.append(f"# value color_mode {color['mode']}")
         lines.append(f"# value color_cycle_s {color['cycle_s']:g}")
         lines.append(f"# active_palette {color['active']} {self.palette_names[color['active']]}")
-        sound_live = isinstance(self.source, sources.PcAudioSource)
         for name in dsp.PARAM_INFO:
-            value = (self.source.processor.params[name] if sound_live
-                     else self.dsp_overrides.get(name, dsp.DEFAULT_PARAMS[name]))
-            lines.append(f"# value {name} {value:g}")
+            lines.append(f"# value {name} {self._sound_value(name):g}")
         lines.append("# saved unsupported")  # the Teensy owns saved state
         lines.append("# end")
         return "\n".join(lines)
@@ -385,17 +406,178 @@ class Simulator(QtWidgets.QMainWindow):
 
         # Visualizer tuning: only the PC audio source runs that DSP, but values sent to any other
         # source are kept and applied when one is selected, so the panel's sound page still works.
-        sound_live = isinstance(self.source, sources.PcAudioSource)
+        sound_live = isinstance(self.source, sources.PcAudioSource) or self.ceiling is not None
         for name, (lo, hi, step, description) in dsp.PARAM_INFO.items():
-            value = (self.source.processor.params[name] if sound_live
-                     else self.dsp_overrides.get(name, dsp.DEFAULT_PARAMS[name]))
-            lines.append(param(name, lo, hi, dsp.DEFAULT_PARAMS[name], step, value,
+            lines.append(param(name, lo, hi, dsp.DEFAULT_PARAMS[name], step, self._sound_value(name),
                                SOUND_UNITS.get(name, ""), description))
         lines.append(f"# source {self.source.name}")
         lines.append("# sound live" if sound_live else
                      "# sound stored (the simulator only runs the Visualizer DSP with --source pc)")
         lines.append("# end")
         return "\n".join(lines)
+
+    def _sound_value(self, name):
+        """A Visualizer tuning value: the Teensy's when driving it, PC audio's DSP, or a stored one."""
+        if self.ceiling is not None and name in self.teensy_sound:
+            return self.teensy_sound[name]
+        if isinstance(self.source, sources.PcAudioSource):
+            return self.source.processor.params[name]
+        return self.dsp_overrides.get(name, dsp.DEFAULT_PARAMS[name])
+
+    # ---------------------------------------------------------------- the Teensy (ceiling_link)
+    def _set_ceiling(self, on):
+        if on and self.ceiling is None:
+            if isinstance(self.source, sources.TeensySource):  # it holds the port the link needs
+                self.source.close()
+                self.source = sources.SilenceSource()
+            self.ceiling = ceiling_link.CeilingLink(self.ceiling_port)
+            self.ceiling_session = None
+            self.ceiling_adopt_next = False
+            self.ceiling_note = "connecting..."
+            self._set_source("teensy")
+        elif not on and self.ceiling is not None:
+            link, self.ceiling = self.ceiling, None
+            if isinstance(self.source, ceiling_link.LinkSource):
+                self._set_source("silence")
+            link.close()
+            self.ceiling_note = ""
+            self._build_dsp_controls()
+        for button in (self.ceiling_save, self.ceiling_adopt, self.ceiling_push):
+            button.setEnabled(self.ceiling is not None)
+        self._show_ceiling_status()
+
+    def _show_ceiling_status(self):
+        if self.ceiling is None:
+            text = "off"
+        else:
+            text = self.ceiling.status + (f"\n{self.ceiling_note}" if self.ceiling_note else "")
+        if self.ceiling_status.text() != text:
+            self.ceiling_status.setText(text)
+
+    def _forwarding(self):
+        return self.ceiling is not None and self.mirror_pause == 0
+
+    def _tell(self, name, value):
+        """Send one setting to the ceiling (coalesced to the newest value, like the panel)."""
+        if self._forwarding():
+            self.ceiling.set(name, value)
+
+    def _forward_effect(self, index):
+        """The ceiling selects the effect and gets this window's values for it, in that order."""
+        if not self._forwarding():
+            return
+        self.ceiling.command(f"effect {index}")
+        for info in self.engine.params():
+            self.ceiling.command(f"set fx.{info['name']} {info['value']:g}")
+        color = self.engine.color()
+        if color["mode"] == 2:  # random colour: both sides pick; make the ceiling show this one
+            self.ceiling.command(f"set palette {color['palette']}")
+
+    def _teensy_sound_changed(self, name, value):
+        self.teensy_sound[name] = value
+        self._tell(name, value)
+
+    def _drain_ceiling(self):
+        link = self.ceiling
+        while link.events:
+            event = link.events.popleft()
+            if event[0] == "sync":
+                self._ceiling_synced(event[1])
+            elif event[0] == "error":
+                self.statusBar().showMessage(f"Teensy: {event[1]}", 6000)
+                print(f"teensy: {event[1]}", flush=True)
+        self._show_ceiling_status()
+
+    def _ceiling_synced(self, snapshot):
+        """The link (re)connected and read the ceiling's state: adopt it or give it ours.
+
+        Whoever has been up longer keeps its state, as between the panel and the ceiling
+        (PANEL_PLAN -> Keeping the two in step): a simulator started against a running ceiling shows
+        what it is running; a Teensy that was just flashed or plugged in gets this window's state.
+        An effect chosen on the command line is always sent.
+        """
+        info = snapshot.get("info", {})
+        restarted = self.ceiling_session is not None and info.get("session") != self.ceiling_session
+        first = self.ceiling_session is None
+        self.ceiling_session = info.get("session")
+        teensy_up = float(info.get("uptime") or 0)
+        sim_up = time.perf_counter() - self.t0
+        if self.ceiling_adopt_next or (teensy_up > sim_up + RESTART_MARGIN_S
+                                       and not (first and self.ceiling_push_first)):
+            self._adopt_ceiling(snapshot)
+            note = "showing the ceiling's state"
+        else:
+            self._push_to_ceiling()
+            note = ("the ceiling restarted: sent it this state" if restarted
+                    else "sent this state to the ceiling")
+        self.ceiling_adopt_next = self.ceiling_push_first = False
+        note += f" (Teensy up {teensy_up:.0f} s, this window {sim_up:.0f} s)"
+        if self.engine and info.get("catalog") != f"{self.engine.catalog_hash():08x}":
+            note += ("\nThe Teensy's effects differ from effects/src here: reflash it "
+                     "(arduino-cli compile --upload --library effects Visualizer)")
+        self.ceiling_note = note
+        print(f"teensy: {note}", flush=True)
+        self._show_ceiling_status()
+
+    def _ceiling_adopt_requested(self):
+        if self.ceiling is not None:
+            self.ceiling_adopt_next = True
+            self.ceiling.pull()
+
+    def _adopt_ceiling(self, snapshot):
+        """Show what the ceiling is running, without sending anything back."""
+        if not self.engine:
+            return
+        values = snapshot.get("values", {})
+        self.mirror_pause += 1
+        try:
+            if "color_mode" in values:
+                self.color_mode.setCurrentIndex(int(values["color_mode"]))
+            if "color_cycle_s" in values:
+                self.color_cycle.setValue(values["color_cycle_s"])
+            if "palette" in values and 0 <= int(values["palette"]) < len(self.palette_names):
+                self._palette_chosen(int(values["palette"]))
+            selected = snapshot.get("selected")
+            if selected is not None and 0 <= selected < len(self.effects):
+                self._select_effect(selected)
+            by_name = {info["name"]: k for k, info in enumerate(self.engine.params())}
+            for name, value in values.items():
+                if name.startswith("fx.") and name[3:] in by_name:
+                    self._param_changed(by_name[name[3:]], value)
+            self._rebuild_param_controls()
+            active = snapshot.get("active_palette")
+            if active is not None and self.engine.color()["active"] != active:
+                self.engine.set_palette(active)  # e.g. a signature palette kept across a re-select
+            self._refresh_color()
+            if "brightness" in values:
+                self.brightness.setValue(int(round(values["brightness"] * 100)))
+            if "strobe_bpm" in values:
+                self.strobe_bpm.setValue(values["strobe_bpm"])
+            if "strobe" in values:
+                self.strobe_check.setChecked(values["strobe"] >= 0.5)
+            self.teensy_sound = {name: values[name] for name in dsp.PARAM_INFO if name in values}
+            self._build_dsp_controls()
+        finally:
+            self.mirror_pause -= 1
+
+    def _push_to_ceiling(self):
+        """Send everything this window shows, colours first so the colour mode applies to the effect."""
+        if not self._forwarding() or not self.engine:
+            return
+        link, color = self.ceiling, self.engine.color()
+        link.command(f"set color_mode {color['mode']}")
+        link.command(f"set color_cycle_s {color['cycle_s']:g}")
+        link.command(f"set palette {color['palette']}")
+        index = self.effect_combo.currentIndex()
+        # Selecting the effect the ceiling already runs keeps its colours; step off it first so the
+        # colour mode is applied as it was here.
+        link.command(f"effect {1 if index == 0 else 0}")
+        self._forward_effect(index)
+        link.command(f"set brightness {self.brightness.value() / 100:g}")
+        link.command(f"set strobe_bpm {self.strobe_bpm.value():g}")
+        link.command(f"set strobe {1 if self.strobe_check.isChecked() else 0}")
+        for name, value in self.teensy_sound.items():
+            link.command(f"set {name} {value:g}")
 
     # ---------------------------------------------------------------- UI
     def _build_ui(self):
@@ -438,6 +620,35 @@ class Simulator(QtWidgets.QMainWindow):
         form.addRow("Source", self.source_combo)
         form.addRow("", self.record_button)
 
+        # The Teensy LED firmware, driven from here as the control panel would (sim/ceiling_link.py)
+        box, form = self._group(col, "Ceiling (Teensy LED firmware)")
+        self.ceiling_port = None
+        self.ceiling_check = QtWidgets.QCheckBox("Drive the Teensy (stands in for the Potato)")
+        self.ceiling_check.setToolTip("Every effect, parameter, colour, strobe and sound change made here (or by a "
+                                      "panel on the control port) is sent to the ceiling, and its band stream "
+                                      "becomes the audio source, so this window mirrors the lights")
+        self.ceiling_check.toggled.connect(self._set_ceiling)
+        self.ceiling_status = QtWidgets.QLabel("off", wordWrap=True)
+        self.ceiling_status.setStyleSheet("color: #888")
+        ceiling_buttons = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(ceiling_buttons)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.ceiling_save = QtWidgets.QPushButton("Save on Teensy")
+        self.ceiling_save.setToolTip("Store the live state in the Teensy's EEPROM, so the ceiling boots into it")
+        self.ceiling_save.clicked.connect(lambda: self.ceiling and self.ceiling.command("save"))
+        self.ceiling_adopt = QtWidgets.QPushButton("Show its state")
+        self.ceiling_adopt.setToolTip("Read what the ceiling is running and show it here")
+        self.ceiling_adopt.clicked.connect(self._ceiling_adopt_requested)
+        self.ceiling_push = QtWidgets.QPushButton("Send this state")
+        self.ceiling_push.setToolTip("Send everything shown here to the ceiling")
+        self.ceiling_push.clicked.connect(self._push_to_ceiling)
+        for button in (self.ceiling_save, self.ceiling_adopt, self.ceiling_push):
+            button.setEnabled(False)
+            row.addWidget(button)
+        form.addRow(self.ceiling_check)
+        form.addRow(self.ceiling_status)
+        form.addRow(ceiling_buttons)
+
         # PC audio processing (only shown for the PC audio source)
         self.dsp_box, self.dsp_form = self._group(col, "PC audio processing (numpy port of the Visualizer chain)")
         self.dsp_box.hide()
@@ -472,6 +683,14 @@ class Simulator(QtWidgets.QMainWindow):
         axis.addItems(["horizontal", "vertical"])
         self._field(form, "axis", "Strips run", axis)
         self._field(form, "serpentine", "Serpentine wiring", QtWidgets.QCheckBox())
+        reverse_strips = QtWidgets.QCheckBox()
+        reverse_strips.setToolTip("Strip 0 (the first one wired) is on the right for strips that run "
+                                  "vertically, at the bottom for horizontal ones")
+        self._field(form, "reverse_strips", "Wiring starts at far strip", reverse_strips)
+        reverse_along = QtWidgets.QCheckBox()
+        reverse_along.setToolTip("Data enters each strip at its bottom end (vertical strips) or right "
+                                 "end (horizontal), as drawn here")
+        self._field(form, "reverse_along", "Data enters at far end", reverse_along)
         self._field(form, "outputs", "Data outputs", self._spin(1, 64, 0))
         self._field(form, "watts_per_led", "Watts per LED (full white)", self._spin(0.01, 5, 3, 0.01))
         self._field(form, "volts", "Supply volts", self._spin(1, 48, 1))
@@ -503,6 +722,7 @@ class Simulator(QtWidgets.QMainWindow):
         self.brightness.setValue(100)
         self.brightness_label = QtWidgets.QLabel()
         self.brightness.valueChanged.connect(lambda v: self.brightness_label.setText(f"{v}%"))
+        self.brightness.valueChanged.connect(lambda v: self._tell("brightness", v / 100))
         self.brightness_label.setText("100%")
         self.preset_combo = QtWidgets.QComboBox()
         self.preset_combo.setToolTip("Saved parameter sets for this effect (sim/presets/)")
@@ -679,6 +899,8 @@ class Simulator(QtWidgets.QMainWindow):
             f[key].setValue(lay[key])
         f["axis"].setCurrentText(lay["axis"])
         f["serpentine"].setChecked(lay["serpentine"])
+        f["reverse_strips"].setChecked(bool(lay.get("reverse_strips")))
+        f["reverse_along"].setChecked(bool(lay.get("reverse_along")))
         f["diffuser_enabled"].setChecked(lay["diffuser"]["enabled"])
         f["depth_cm"].setValue(lay["diffuser"]["depth_cm"])
         f["blur_cm"].setValue(lay["diffuser"]["blur_cm"])
@@ -695,6 +917,8 @@ class Simulator(QtWidgets.QMainWindow):
             lay[key] = f[key].value()
         lay["axis"] = f["axis"].currentText()
         lay["serpentine"] = f["serpentine"].isChecked()
+        lay["reverse_strips"] = f["reverse_strips"].isChecked()
+        lay["reverse_along"] = f["reverse_along"].isChecked()
         lay["diffuser"] = {"enabled": f["diffuser_enabled"].isChecked(), "depth_cm": f["depth_cm"].value(),
                            "blur_cm": f["blur_cm"].value()}
         self.apply_timer.start()
@@ -806,6 +1030,14 @@ class Simulator(QtWidgets.QMainWindow):
         self.build_errors.show()
 
     def _install_engine(self, path, warnings, seconds):
+        # A hot reload re-selects the effect and colours here; the ceiling already has them.
+        self.mirror_pause += 1
+        try:
+            self._load_engine(path, warnings, seconds)
+        finally:
+            self.mirror_pause -= 1
+
+    def _load_engine(self, path, warnings, seconds):
         try:
             engine = native.Engine(path)
         except (OSError, native.BuildError) as e:
@@ -856,15 +1088,18 @@ class Simulator(QtWidgets.QMainWindow):
         if self.engine:
             self.engine.set_palette(index)
             self._refresh_color()
+            self._tell("palette", index)
 
     def _color_mode_changed(self, mode):
         if self.engine:
             self.engine.set_color_mode(mode)
             self._refresh_color()
+            self._tell("color_mode", mode)
 
     def _color_cycle_changed(self, seconds):
         if self.engine:
             self.engine.set_color_cycle_s(seconds)
+            self._tell("color_cycle_s", seconds)
 
     def _refresh_color(self):
         """Show the chosen palette in the combo, and what the effect is actually drawing with."""
@@ -883,14 +1118,18 @@ class Simulator(QtWidgets.QMainWindow):
     def _set_trigger(self, down, velocity=1.0):
         if self.engine:
             self.engine.set_trigger(down, velocity)
+        if self._forwarding():  # a command, not a setting: press and release must both arrive
+            self.ceiling.command(f"trigger 1 {velocity:.2f}" if down else "trigger 0")
 
     def _strobe_toggled(self, on):
         if self.engine:
             self.engine.set_strobe(on)
+        self._tell("strobe", 1 if on else 0)
 
     def _strobe_bpm_changed(self, bpm):
         if self.engine:
             self.engine.set_strobe_bpm(bpm)
+        self._tell("strobe_bpm", bpm)
 
     def _effect_chosen(self, index):
         self._select_effect(index)
@@ -910,6 +1149,7 @@ class Simulator(QtWidgets.QMainWindow):
                 self.engine.set_param(k, memory[info["name"]])
         self._rebuild_param_controls()
         self._refresh_presets()
+        self._forward_effect(index)
 
     def _rebuild_param_controls(self):
         while self.param_form.rowCount() > self.param_rows_start:
@@ -937,6 +1177,7 @@ class Simulator(QtWidgets.QMainWindow):
         applied = self.engine.set_param(index, value)
         name = self.engine.params()[index]["name"]
         self.param_memory[self.effect_name][name] = applied
+        self._tell(f"fx.{name}", applied)
 
     # ---------------------------------------------------------------- presets
     def _refresh_presets(self):
@@ -975,6 +1216,7 @@ class Simulator(QtWidgets.QMainWindow):
         for name, value in preset["params"].items():
             if name in by_name:
                 self.param_memory[self.effect_name][name] = self.engine.set_param(by_name[name], value)
+                self._tell(f"fx.{name}", self.param_memory[self.effect_name][name])
             else:
                 skipped.append(name)
         self._rebuild_param_controls()
@@ -1009,7 +1251,8 @@ class Simulator(QtWidgets.QMainWindow):
             elif spec == "silence":
                 new = sources.SilenceSource()
             elif spec == "teensy":
-                new = sources.TeensySource()
+                # Driving the ceiling, the link holds the port and already carries its band frames.
+                new = ceiling_link.LinkSource(self.ceiling) if self.ceiling else sources.TeensySource()
             elif spec == "pc":
                 new = sources.PcAudioSource()
             else:
@@ -1027,15 +1270,30 @@ class Simulator(QtWidgets.QMainWindow):
         self._build_dsp_controls()
 
     def _sync_source_combo(self):
-        kinds = {sources.SyntheticSource: 0, sources.SilenceSource: 1, sources.TeensySource: 2, sources.PcAudioSource: 3}
+        kinds = {sources.SyntheticSource: 0, sources.SilenceSource: 1, sources.TeensySource: 2,
+                 ceiling_link.LinkSource: 2, sources.PcAudioSource: 3}
         self.source_combo.setCurrentIndex(kinds.get(type(self.source), len(SOURCE_KEYS)))
-        is_teensy = isinstance(self.source, sources.TeensySource)
+        is_teensy = isinstance(self.source, (sources.TeensySource, ceiling_link.LinkSource))
         self.record_button.setEnabled(is_teensy)
         self.record_button.setText("Start recording")
 
     def _build_dsp_controls(self):
         while self.dsp_form.rowCount():
             self.dsp_form.removeRow(0)
+        if self.ceiling is not None and not isinstance(self.source, sources.PcAudioSource):
+            # Driving the ceiling: these go to the Teensy, whose sketch runs the real chain.
+            self.dsp_box.setTitle("Teensy audio processing (Visualizer.ino, sent to the ceiling)")
+            for k, (name, (lo, hi, step, description)) in enumerate(dsp.PARAM_INFO.items()):
+                info = dict(name=name, description=description, min=lo, max=hi, step=step,
+                            value=self.teensy_sound.get(name, dsp.DEFAULT_PARAMS[name]))
+                control = ParamControl(k, info)
+                control.changed.connect(lambda _, value, name=name: self._teensy_sound_changed(name, value))
+                label = QtWidgets.QLabel(name)
+                label.setToolTip(description)
+                self.dsp_form.addRow(label, control)
+            self.dsp_box.show()
+            return
+        self.dsp_box.setTitle("PC audio processing (numpy port of the Visualizer chain)")
         if not isinstance(self.source, sources.PcAudioSource):
             self.dsp_box.hide()
             return
@@ -1073,6 +1331,8 @@ class Simulator(QtWidgets.QMainWindow):
     def tick(self):
         if self.control is not None:
             self.control.drain(self.handle_command)
+        if self.ceiling is not None:
+            self._drain_ceiling()
         if not self.engine or not hasattr(self, "xy"):
             return
         now = time.perf_counter()
@@ -1202,6 +1462,8 @@ class Simulator(QtWidgets.QMainWindow):
             f"Strobe  {'on at %.0f BPM' % self.strobe_bpm.value() if self.strobe_check.isChecked() else 'off'}",
             f"Colour  {self.active_palette_label.text()}, {self.color_mode.currentText().lower()} mode",
         ]
+        if self.ceiling is not None:
+            lines.append(f"Teensy  {self.ceiling.status}, {self.ceiling.sent} commands sent")
         if self.control is not None:
             clients = self.control.clients
             lines.append(f"Control  port {self.control.port}, "
@@ -1213,6 +1475,8 @@ class Simulator(QtWidgets.QMainWindow):
         self.frame_timer.stop()
         if self.control is not None:
             self.control.close()
+        if self.ceiling is not None:
+            self.ceiling.close()
         self.source.close()
         super().closeEvent(event)
 
@@ -1231,6 +1495,11 @@ def main():
                          f"up to {LED_FPS_CAP:.0f}); audio always runs at its own 86/s")
     ap.add_argument("--palette", default=None, help="global palette to start with, by index or name")
     ap.add_argument("--color-mode", type=int, default=None, help="0 effect defaults, 1 hold, 2 random, 3 cycle")
+    ap.add_argument("--teensy", action="store_true",
+                    help="drive the Teensy LED firmware as the control panel does (in place of the Potato), "
+                         "and use its band stream as the audio source")
+    ap.add_argument("--teensy-port", default=None, metavar="COMx",
+                    help="with --teensy: the serial port (default: the first Teensy found)")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",

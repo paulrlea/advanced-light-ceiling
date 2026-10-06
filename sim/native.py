@@ -20,7 +20,7 @@ CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 8
+API_VERSION = 9
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit",
                  "kick_prob", "snare_prob", "hat_prob", "kick_hit", "snare_hit", "hat_hit",
@@ -84,7 +84,8 @@ class _Grid(ctypes.Structure):
     _fields_ = [("strip_count", ctypes.c_int), ("leds_per_strip", ctypes.c_int),
                 ("pitch_cm", ctypes.c_float), ("spacing_cm", ctypes.c_float),
                 ("origin_x_cm", ctypes.c_float), ("origin_y_cm", ctypes.c_float),
-                ("vertical", ctypes.c_int), ("serpentine", ctypes.c_int), ("outputs", ctypes.c_int)]
+                ("vertical", ctypes.c_int), ("serpentine", ctypes.c_int), ("outputs", ctypes.c_int),
+                ("reverse_strips", ctypes.c_int), ("reverse_along", ctypes.c_int)]
 
 
 class Engine:
@@ -167,7 +168,8 @@ class Engine:
     def set_grid(self, grid):
         g = _Grid(grid["strip_count"], grid["leds_per_strip"], grid["pitch_cm"], grid["spacing_cm"],
                   grid["origin_x_cm"], grid["origin_y_cm"], int(grid["vertical"]), int(grid["serpentine"]),
-                  grid["outputs"])
+                  grid["outputs"], int(grid.get("reverse_strips", False)),
+                  int(grid.get("reverse_along", False)))
         n = self._lib.lc_set_grid(ctypes.byref(g))
         if n < 0:
             raise ValueError("invalid layout (needs at least 1 strip, 1 LED and 1-255 outputs)")

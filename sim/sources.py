@@ -25,6 +25,17 @@ AUDIO_DT = 512 / (24_000_000 / 544)  # Visualizer HOP / sample rate: 11.6 ms, 86
 MAX_BACKLOG = 8  # after a stall (window drag, DLL build), keep only the latest frames
 
 
+def save_recording(path, frames):
+    """Writes [(perf_counter time, left, right, ref)] as a .npz RecordingSource replays; returns the count."""
+    if not frames:
+        return 0
+    t0 = frames[0][0]
+    np.savez_compressed(path, t=np.array([f[0] - t0 for f in frames]),
+                        left=np.array([f[1] for f in frames]), right=np.array([f[2] for f in frames]),
+                        ref=np.array([f[3] for f in frames], np.float32))
+    return len(frames)
+
+
 class _ClockedSource:
     """A source defined as a function of time, sampled on the Visualizer's audio frame grid."""
 
@@ -145,13 +156,7 @@ class TeensySource(_QueuedSource):
 
     def stop_recording(self, path):
         frames, self._recording = self._recording, None
-        if not frames:
-            return 0
-        t0 = frames[0][0]
-        np.savez_compressed(path, t=np.array([f[0] - t0 for f in frames]),
-                            left=np.array([f[1] for f in frames]), right=np.array([f[2] for f in frames]),
-                            ref=np.array([f[3] for f in frames], np.float32))
-        return len(frames)
+        return save_recording(path, frames)
 
     def close(self):
         self._stop.set()

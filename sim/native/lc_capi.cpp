@@ -21,6 +21,8 @@ struct lc_grid {
   int vertical;
   int serpentine;
   int outputs;
+  int reverse_strips;
+  int reverse_along;
 };
 
 // Order of the values written by lc_features().
@@ -32,7 +34,7 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 8; }
+LC_API int lc_api_version(void) { return 9; }
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
@@ -51,6 +53,8 @@ LC_API int lc_set_grid(const lc_grid* g) {
   c.originYCm = g->origin_y_cm;
   c.axis = g->vertical ? lc::StripAxis::Vertical : lc::StripAxis::Horizontal;
   c.serpentine = g->serpentine != 0;
+  c.reverseStrips = g->reverse_strips != 0;
+  c.reverseAlong = g->reverse_along != 0;
   c.outputs = static_cast<uint8_t>(g->outputs);
   return show.setGrid(c) ? static_cast<int>(show.layout().size()) : -1;
 }

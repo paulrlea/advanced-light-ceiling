@@ -10,6 +10,11 @@ enum class StripAxis : uint8_t { Horizontal = 0, Vertical = 1 };
 
 // Parallel strips on a grid. LED index order is the wiring order: strip 0 first,
 // then strip 1, ... With serpentine wiring every odd strip runs backwards.
+//
+// By default strip 0 is the one nearest the origin (lowest x for vertical strips, lowest y for
+// horizontal ones) and each strip's first LED is at its low end. reverseStrips and reverseAlong
+// mirror those, for installations wired from the other corner. They change only which LED index
+// sits where; the set of LED positions, and so what an effect looks like, stays the same.
 struct GridConfig {
   uint16_t stripCount = 8;
   uint16_t ledsPerStrip = 75;
@@ -19,6 +24,8 @@ struct GridConfig {
   float originYCm = 0.0f;
   StripAxis axis = StripAxis::Horizontal;
   bool serpentine = true;
+  bool reverseStrips = false;  // strip 0 at the far side (highest x for vertical strips)
+  bool reverseAlong = false;   // each strip's first LED at its high end (highest y for vertical strips)
   uint8_t outputs = 1;  // data lines; whole strips are split evenly between them
 };
 

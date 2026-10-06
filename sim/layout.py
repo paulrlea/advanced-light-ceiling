@@ -15,6 +15,11 @@ DEFAULTS = {
     "spacing_cm": 15.0,
     "axis": "horizontal",  # direction strips run: "horizontal" or "vertical"
     "serpentine": True,  # odd strips wired back the other way
+    # Which corner the wiring starts from (lc::GridConfig). Strip 0 is normally the one at the low
+    # x (vertical strips) or low y (horizontal) edge, and each strip starts at its low end; these
+    # flip that. They only change which LED index sits where, so the Teensy drives the right LEDs.
+    "reverse_strips": False,  # strip 0 at the high-x (vertical) / high-y (horizontal) edge
+    "reverse_along": False,   # each strip's first LED at its high-y (vertical) / high-x end
     "outputs": 2,  # data lines; whole strips split evenly between them
     "origin_cm": None,  # corner where strip 0 starts; null = centre the strips in the room
     "watts_per_led": 0.3,  # full white; check the strip listing
@@ -72,7 +77,8 @@ def grid_config(layout):
         oy = (layout["room_cm"][1] - extent_y) / 2
     return dict(strip_count=int(layout["strip_count"]), leds_per_strip=n, pitch_cm=pitch_cm(layout),
                 spacing_cm=float(layout["spacing_cm"]), origin_x_cm=ox, origin_y_cm=oy, vertical=vertical,
-                serpentine=bool(layout["serpentine"]), outputs=int(layout["outputs"]))
+                serpentine=bool(layout["serpentine"]), outputs=int(layout["outputs"]),
+                reverse_strips=bool(layout.get("reverse_strips")), reverse_along=bool(layout.get("reverse_along")))
 
 
 def data_timing(leds_on_output):

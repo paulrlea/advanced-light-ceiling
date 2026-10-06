@@ -10,11 +10,12 @@ bool Layout::buildGrid(const GridConfig& c) {
   grid_ = c;
   leds_.reserve(static_cast<size_t>(c.stripCount) * c.ledsPerStrip);
   for (uint16_t s = 0; s < c.stripCount; s++) {
-    bool reversed = c.serpentine && (s % 2 == 1);
+    const bool reversed = (c.serpentine && (s % 2 == 1)) != c.reverseAlong;
+    const uint16_t row = c.reverseStrips ? static_cast<uint16_t>(c.stripCount - 1 - s) : s;
     for (uint16_t k = 0; k < c.ledsPerStrip; k++) {
       uint16_t cell = reversed ? static_cast<uint16_t>(c.ledsPerStrip - 1 - k) : k;
       float along = (cell + 0.5f) * c.pitchCm;
-      float across = s * c.spacingCm;
+      float across = row * c.spacingCm;
       LedInfo led;
       if (c.axis == StripAxis::Horizontal) {
         led.x = c.originXCm + along;

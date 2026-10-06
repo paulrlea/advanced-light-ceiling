@@ -1,16 +1,19 @@
 # LightCeiling
 
-A stereo audio spectrum analyzer on a Teensy 4.1, which will eventually drive LED
-lighting. Line-level L/R audio goes through an analog front end into two ADC pins.
-The Teensy samples both channels, runs the FFT and band processing, and streams
-results over USB. Windows PC tools measure the signal and display the visuals.
+A stereo audio spectrum analyzer on a Teensy 4.1 that drives an LED ceiling. Line-level L/R
+audio goes through an analog front end into two ADC pins. The Teensy samples both channels, runs
+the FFT and band processing, runs the shared effects library on the bands and drives 600 WS2815
+LEDs. Windows PC tools measure the signal, simulate the ceiling and control it.
 
-**Status (2026-09-15):** signal processing is done and verified. Next up (separate
-work): a control panel for live tuning, then LED output. See [Next steps](#next-steps).
+**Status (2026-10-05):** the effects run on the installed ceiling: the Visualizer sketch is now
+also the LED firmware ([LED output](#led-output-the-ceiling-firmware)), and the simulator can drive it
+in place of the Potato ([Driving the ceiling](#driving-the-ceiling-from-the-simulator---teensy)).
+Signal processing was verified 2026-09-15. See [Next steps](#next-steps).
 
 ```
 ADC_Check/      diagnostic sketch: raw ADC + per-bin FFT, measurement output
-Visualizer/     main sketch: 32 log bands, noise gate, smoothing, AGC, normalization
+Visualizer/     main sketch: 32 log bands, noise gate, smoothing, AGC, normalization, and the
+                LED ceiling firmware (effects/ on the bands, 5 OctoWS2811 outputs, panel commands)
 effects/        portable C++17 LED layout + effects library (Arduino library layout),
                 shared by future Teensy LED firmware and the simulator
   EFFECTS_GUIDE.md  how to write an effect (start here to design effects)
@@ -18,6 +21,7 @@ effects/        portable C++17 LED layout + effects library (Arduino library lay
   examples/Benchmark/  on-board effect timing with synthetic audio (tools/benchmark.py runs it)
 sim/
   simulator.py  LED ceiling simulator: layouts, diffuser model, effects, power/timing numbers
+  ceiling_link.py  drives the Teensy LED firmware from the simulator (in place of the Potato)
   native.py     builds effects/ into a DLL with g++ and wraps its C API (hot reload)
   native/       lc_capi.cpp: the C API the DLL exports
   render.py     diffuser / bare-LED light model -> sRGB image
@@ -120,9 +124,12 @@ Run from the repo root. Each sketch has a `sketch.yaml` with FQBN `teensy:avr:te
 and default port `usb:0/140000/0/2`.
 
 ```powershell
-arduino-cli compile --upload Visualizer
+arduino-cli compile --upload --library effects Visualizer
 arduino-cli compile --upload ADC_Check
 ```
+
+The Visualizer uses the effects library in `effects/`, which arduino-cli only finds when named with
+`--library effects`. Flashing needs COM3 free: close the simulator's Teensy link (or untick it) first.
 
 - **Default port:** it's the physical USB path, so it changes if the board moves to another
   USB port. Find it with `arduino-cli board list`.
@@ -166,7 +173,7 @@ Same capture as ADC_Check but with **4× ADC hardware averaging**. Every **512 s
 
 **Boot mode:** ASCII bars.
 
-### Tuning parameters (runtime; reset to defaults on reboot)
+### Tuning parameters (runtime; kept over a reboot only after `save`)
 
 | Name | Default | Limits | Plain meaning | Lower | Higher |
 |---|---|---|---|---|---|
@@ -181,6 +188,48 @@ Compile-time constants worth knowing are at the top of `Visualizer.ino`: `ADC_AV
 `NUM_BANDS`, `F_LOW/F_HIGH`, `GATE`, `REF_MIN_DB`, `REF_DECAY_DB_PER_S`, `HEADROOM_DB`,
 `NORM_MAX_BOOST_DB`. Changing `NUM_BANDS` or `ADC_AVERAGING` changes `CAL_MAGIC`, which
 throws away the stored calibration (recalibrate).
+
+### LED output (the ceiling firmware)
+
+Built 2026-10-05. The same sketch runs the effects library on its own bands and drives the
+installed strips, so there is one firmware to flash and every PC tool above still works with it.
+
+- **Two clocks, as in the simulator:** every band frame (86/s) goes to `lc::Show::pushAudio` as
+  0–1 levels plus the AGC reference. Whenever the previous LED frame has finished going out,
+  `Show::render` draws the next one and `OctoWS2811` sends it.
+- **Layout:** the installed ceiling ([Installed strips](#next-steps)), the same as
+  `sim/layouts/default.json`: 10 × 2 m strips, 30.5 cm apart and centred in a 366 cm room. Pins
+  `{26, 27, 25, 24, 28}`, 120 LEDs per output, **RGB** order. Strip 0 is on the right and each
+  strip starts at the bottom of the simulator's picture (`reverse_strips`, `reverse_along`, not
+  serpentine), so what the simulator draws is what the ceiling shows. The layout is fixed in
+  `ceilingGrid()`; change it there and in the layout JSON together.
+- **Commands:** the control panel's whole contract (below): effect selection, effect parameters,
+  brightness, strobe, palette and colour mode, trigger, `list`, `hello`, `state`, `save`. Replies
+  match `sim/control_server.py`, so the panel and the simulator treat the Teensy and the simulator
+  alike.
+- **Saved state:** `save` writes the effect, every effect's parameters, brightness, colour
+  settings, strobe rate and the six sound settings to EEPROM (from address 1024; the noise
+  calibration stays at 0). The ceiling boots into it. Effect parameters are only restored into a
+  build with the same catalog fingerprint; after effects change, the rest still loads. The strobe
+  always boots off.
+- **Booting:** dark until a panel speaks, or 1.5 s after power-on (2.5 s if a program has the port
+  open but stays silent), then the saved state. `hello` reports `waiting 1` until then.
+- **Brightness:** 0.25 until a panel or the saved state sets it.
+- **Power limit:** a frame whose estimated draw is over 160 W (the simulator's estimate,
+  0.3 W per LED at full white, against the 200 W supply) is scaled down to it. `i` counts those
+  frames. The estimate comes from a strip listing; measure the real draw before trusting it.
+- **Pin 32** is driven low: it enables the level shifters on the controller PCB and does nothing
+  without it.
+
+**Measured 2026-10-05** on the installed ceiling (`i` after 2.5 s on each effect, room quiet):
+
+| | Result |
+|---|---|
+| LED frames | 172–231/s (data limit 258/s): Kick rush, Pulse and Solid fastest; Sparkle 172, Aurora 188, Bass ripple 191 |
+| Effect render per LED frame | avg 230–1030 µs (max 1064 µs, Sparkle), including the copy to OctoWS2811 |
+| Audio per band frame | 2.3 ms avg, 3.3 ms max of the 11.6 ms budget. 1.6 ms of that is the effects' analyzer: the learned kick/snare/hat models added after the benchmark below |
+| ADC overruns | 0 across all 19 effects |
+| `save` | about 1.3 kB to EEPROM |
 
 ---
 
@@ -200,11 +249,24 @@ Teensy start with `# `.
 | `r` | one `RAW0` capture |
 | `set <name> <value>\n` | set a tuning parameter; replies `# params: ...` (also interleaved with `b` frames) |
 | `set defaults 0\n` | restore default tuning |
+| `effect <index\|name>\n` | select an effect; replies `ok effect N name` and `# report palette N` |
+| `set fx.<param> <value>\n` | a parameter of the selected effect, clamped and snapped; replies `ok fx.<param> <applied>` |
+| `set brightness\|strobe\|strobe_bpm\|palette\|color_mode\|color_cycle_s <value>\n` | master brightness 0–1, strobe overlay, colour (as the simulator's control port) |
+| `trigger <1\|0> [velocity]\n` | the selected effect's pad B8 trigger |
+| `list\n`, `hello\n`, `state\n` | describe everything, who is running, live values (formats in `sim/control_server.py`) |
+| `save\n` | store the live state in EEPROM; the ceiling boots into it |
+| `ping\n` | `ok` |
+
+The letters `b a q i c r` act at once when they start a line, so a line command can never start
+with one of them. Line commands reply `ok ...` or `err ...`; the sound settings keep their
+`# params:` reply, which `tools/visualizer.py` reads.
 
 Info block lines:
 - `# Visualizer ...`: configuration
 - `# conversion ...`: ADC timing, overruns, calibration state
-- `# per frame: ...`: processing and serial-write µs, dropped frames
+- `# per frame: ...`: processing and serial-write µs, dropped frames, and the effects' analyzer µs
+- `# leds: ...`: LED frame rate, render µs (the max resets on each effect change), power-limited frames, how long the boot stayed dark
+- `# show: ...`: effect, brightness, palette, colour mode, strobe, whether the state is saved
 - `# params: range=.. attack=.. release=.. gamma=.. norm=.. normtime=..`
 - `# norm_offsets_db: <32 values>`: current normalization offsets (useful for debugging)
 - `# bands_hz: <33 edges>`: band edges in Hz; the PC tools read this
@@ -244,8 +306,11 @@ Plain C++17 with no Arduino or Windows APIs, packaged as an Arduino library, so 
 build for the Teensy and for the simulator's DLL.
 
 - **Layout** (`lc/Layout.h`): parallel strips on a grid (`GridConfig`: strip count, LEDs per strip,
-  pitch, spacing, origin, axis, serpentine, outputs).
-  - **Wiring order:** LED index = wiring order (strip 0 first).
+  pitch, spacing, origin, axis, serpentine, outputs, `reverseStrips`, `reverseAlong`).
+  - **Wiring order:** LED index = wiring order (strip 0 first). Strip 0 is normally at the low-x
+    (vertical strips) or low-y edge and each strip starts at its low end; `reverseStrips` and
+    `reverseAlong` start from the other side or end instead. They change only which index sits
+    where, never what an effect looks like.
   - **Positions:** each LED has an x/y position in cm, its strip, its index along the strip, and its data output.
   - **Outputs:** whole strips are split evenly between them.
 - **Effect** (`lc/Effect.h`): `render(layout, audio, features, ctx, Rgb* out)` fills linear-light
@@ -322,8 +387,8 @@ order was set on 2026-09-16, before any firmware used the numbers; append new ef
 | 18 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
 
 **Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on
-(verified 2026-09-16 with all 17 effects; still clean with 19: 99 kB code, 41 kB RAM1 variables). Nothing on the Teensy
-uses it yet (LED output firmware is a next step).
+(verified 2026-09-16 with all 17 effects; still clean with 19 on 2026-10-05: 76 kB code, 45 kB RAM1 variables).
+The Visualizer sketch runs it on the ceiling ([LED output](#led-output-the-ceiling-firmware)).
 Run from the repo root:
 
 ```powershell
@@ -350,7 +415,9 @@ Measured 2026-09-16 (`effects/benchmark_teensy41.txt`; LED data output not inclu
 | 1200 LEDs (20 × 2 m) | 220–2140 µs | 4.3 ms (Sparkle burst: would miss a frame) | 3.88 ms |
 
 Audio processing measured 639 µs per audio frame (matching the Visualizer's own 0.65 ms), and the
-effects' shared analyzer 5 µs.
+effects' shared analyzer 5 µs. That was before the learned drum models: on 2026-10-05 the analyzer
+measured 1.6 ms per audio frame in the Visualizer sketch, and the effect renders there include
+OctoWS2811's interrupt load (see [LED output](#led-output-the-ceiling-firmware)).
 
 **Music library profile** (`sim/music_profile.py`, `sim/music_labels.py`, `sim/separate_stems.py`):
 the tool for designing and tuning drum detection. It labels the kicks, snares/claps, hats and bass
@@ -411,14 +478,47 @@ python sim/simulator.py --layout sim/layouts/20m_spread_10x2m_30cm.json --effect
 python sim/simulator.py --duration 12 --screenshot shot.png  # automated check: run, save window, exit
 python sim/simulator.py --control-port 5051                # accept control panel commands (localhost)
 python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wait for a panel at start
+python sim/simulator.py --teensy                          # drive the ceiling in place of the Potato
+python sim/simulator.py --teensy --control-port 5051      # ...and relay a panel (main.py --link sim) to it
 ```
+
+### Driving the ceiling from the simulator (`--teensy`)
+
+With **Drive the Teensy** ticked (the *Ceiling* box, or `--teensy`), the simulator does the
+Potato's job: everything changed in the window goes to the LED firmware as the panel's commands.
+That covers the effect, its parameters and presets, brightness, strobe, palette, colour mode,
+trigger and sound settings. `sim/ceiling_link.py` holds COM3 and carries both directions on the one
+connection: commands out (coalesced and sent at most 60 times a second, as the panel's
+`TeensyLink` does), replies and `BND1` band frames back. The audio source becomes *Teensy (live)* from
+that stream, so the window renders the same effect from the same bands and mirrors the ceiling.
+
+- **Relaying a panel:** with `--control-port` as well, a panel driving the simulator also drives
+  the ceiling, since its commands go through the same controls. `save` from the panel (pad B7
+  hold) is passed on to the Teensy.
+- **Who keeps their state on connect:** whoever has been up longer, as between the panel and the
+  ceiling. Started against a running ceiling, the window shows what it is running; a Teensy that
+  was just flashed or plugged in gets the window's state. `--effect` on the command line always
+  goes to the ceiling. **Show its state** and **Send this state** do either by hand, and
+  **Save on Teensy** stores the live state in its EEPROM.
+- **Sound settings** go to the Teensy, which runs the real DSP; the *Teensy audio processing* box
+  shows them.
+- **Colour:** in random colour mode the simulator picks the palette and tells the ceiling, so both
+  show the same one. In cycle mode the two step on their own clocks and may be a moment apart.
+- **Hot reload** doesn't resend anything. If the effects in `effects/src` no longer match the
+  firmware (the catalog fingerprints differ), the box says to reflash.
+- **Flashing** needs the port: untick the box, flash, tick it again. The fresh Teensy is younger,
+  so it gets the window's state back.
+- **Verified 2026-10-05** on the ceiling: adopting a ceiling that had been running for 15 minutes;
+  a panel's commands on the control port (effect, `fx.bpm`, palette, brightness, `range`,
+  strobe rate, trigger) all arriving on the Teensy; and the window's effect, a tuned parameter and
+  brightness restored to a freshly flashed Teensy on reconnect.
 
 - **Automated runs:** `--duration` runs, saves the screenshot and exits, printing the effect's parameters, the design numbers, and any compiler errors.
   The first build takes ~5–8 s before anything renders, so use `--duration 12` or more.
 
 - **Control socket (`--control-port`):** accepts the same text commands the control panel sends to
   the Teensy (`effect`, `set fx.<param>`, `set brightness`, `list`), so the panel and its MPK
-  mapping can be tested against real effects before the LED firmware exists. See
+  mapping can be tested against real effects without the ceiling. See
   [sim/control_server.py](sim/control_server.py). It binds to localhost; `--control-host 0.0.0.0`
   also accepts the panel from another machine, which is unauthenticated, so only on a trusted
   network (an SSH tunnel avoids opening the port at all). `set range/gamma/...` works only with
@@ -439,7 +539,7 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
     longer keeps its state: a fresh panel adopts the ceiling, a restarted ceiling gets the panel's
     state back. See
     [PANEL_PLAN.md → Keeping the two in step](Control/PANEL_PLAN.md#keeping-the-two-in-step-built-2026-09-15).
-  - **`save`** is refused: saved state belongs to the Teensy. See
+  - **`save`** is refused (saved state belongs to the Teensy), or passed on to it while driving the ceiling. See
     [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
 
 - **Hot reload:** saving any file in `effects/src/` or `sim/native/` rebuilds the DLL (~5–8 s)
@@ -453,7 +553,9 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   0.45–0.50 s dark with a panel running, 1.5 s with none. It prints `boot: dark for Xs, then ...`.
 - **Layout editor:** changes apply live; Save / Save as writes JSON to `sim/layouts/`, and
   **Make default** writes `sim/layouts/default.json`, which the simulator and `effect_check.py`
-  open when no `--layout` is given.
+  open when no `--layout` is given. **Wiring starts at far strip** and **Data enters at far end**
+  are `reverse_strips` and `reverse_along`: they say which LED index sits where, for the ceiling's
+  sake, and leave the picture unchanged.
   Example layouts, both 20 m (600 LEDs at 30/m); your own saved layouts sit alongside them:
   - `20m_panel_8x2.5m_15cm.json`: dense panel, 8 cm diffuser
   - `20m_spread_10x2m_30cm.json`: spread-out strips, bare LEDs
@@ -575,7 +677,7 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
 - **287.8 Hz tone of unknown source:** it was present on both inputs during the last noise
   measurement (likely something playing on the PC).
 - **Parts to fit:** D1/D2 (clamps) and C2 (anti-alias).
-- **Tuning isn't persistent:** parameters reset to defaults on every reboot.
+- **Tuning only persists after `save`:** without it, parameters reset to defaults on every reboot.
 - **Normalization test gap:** the bass-heavy test signal had highs below the noise gate, so
   normalization of the top bands hasn't been checked with real music.
 - **Onset detection no longer depends on frame rate** (fixed 2026-09-16 by the two clocks): it was
@@ -590,14 +692,12 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
   [Control/MPK_MINI_3.md](Control/MPK_MINI_3.md).
   - **Recommended architecture:** effects and LED output stay on the Teensy, and the Potato only
     sends settings and effect selections. The lights then keep working if the Potato is down.
-  - **What the ceiling still has to implement:** the command contract in
-    [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it).
-    Beyond the existing `set`: `effect <index>`, `set fx.<name>`, `set brightness`, `save` and
-    `list`. The **strobe** is built (`Show::render`, above), so the LED firmware inherits it by
-    driving `Show`; it just needs the two commands wired up.
-  - **Teensy prerequisites:** EEPROM save/load of tuning parameters, and the `list` / `hello` /
-    `state` commands, so the panel can build its controls and mirror the running state instead of
-    overwriting it. The **ceiling owns live state**; the panel pulls it on every connect.
+  - **The ceiling's side is built (2026-10-05):** the Visualizer sketch implements the whole
+    command contract in
+    [PANEL_PLAN.md → What the panel sends](Control/PANEL_PLAN.md#what-the-panel-sends-and-what-has-to-implement-it),
+    including `save`, `list`, `hello` and `state`. `main.py --link teensy` connected to it and
+    mirrored it with a matching catalog. The **ceiling owns live state**; the panel pulls it on
+    every connect. Until the Potato is wired up, the simulator stands in for it (`--teensy`).
   - **Friendlier controls:** consider collapsing the raw parameters into Contrast
     (range + gamma), Smoothness (attack + release) and Bass/treble balance (norm).
   - **Le Potato caveats:** no onboard Wi-Fi/Bluetooth, weak GPU (test pyqtgraph there early),
@@ -605,8 +705,8 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
 - **LED hardware plan:**
   - **Budget:** WS2815 (12 V, 30 LEDs/m) strips on hand, 40 m total; up to 20 m (600 LEDs) per
     installation, two installations planned in ~12 × 12 ft rooms.
-  - **Installed strips (mapped with `LED_Test` mode 5, 2026-10-05).** Use this when porting the
-    effects to the Teensy:
+  - **Installed strips (mapped with `LED_Test` mode 5, 2026-10-05).** What the LED firmware and
+    `sim/layouts/default.json` are built on:
     - **What's installed:** 10 × 2 m WS2815 strips, 30 LEDs/m. Five outputs, each 2 strips chained
       (120 LEDs), 600 LEDs in total.
     - **Colour order:** **RGB** (`WS2811_RGB`), not GRB. Checked 2026-09-30.
@@ -626,24 +726,22 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
       already splits them.
     - **Spacing:** 30.5 cm between strips, as in the default layout (the user confirmed that's the
       planned installation spacing).
-    - **Mirroring:** `GridConfig` always places strip 0 at the left (lowest x), so a layout built
-      from it comes out **mirrored left-to-right** against this installation. To fix it, the layout
-      needs a mirror (or origin-corner) option, applied the same way in the simulator
-      (`sim/layout.py`) and `lc::Layout`. "Bottom" is the end where data enters, as the user sees
-      it; map it to the layout's y origin when adding that option.
-    - **Check on hardware after porting:** `LED_Test` mode 1 (comet) should run up each strip from
-      the bottom, moving right to left.
+    - **Orientation:** `reverse_strips` puts strip 0 on the right and `reverse_along` starts each
+      strip at the bottom of the simulator's picture (high y; the picture has y growing downward),
+      so the simulator shows the ceiling as the user sees it, with "bottom" the end where data
+      enters. Both are set in `default.json` and in the firmware's `ceilingGrid()`.
+    - **Check on the ceiling:** the **Wiring test** effect's comet should run up the rightmost strip
+      from the bottom, then each strip in turn moving left; every strip starts green and ends red.
   - **Data outputs:** planned as **5 outputs, 2 strips (120 LEDs) each**, about 258 updates/s
     (the default layout). 1 output of 600 ≈ 55/s, 2 ≈ 107/s; 10 single strips (≈ 480/s) would avoid
     running a data jumper back from each strip's far end but doubles the data wires.
     OctoWS2811 on the 4.1 takes any pin list (not 14/15, the audio inputs); the CPU cost per frame
     depends on total LEDs, not outputs, and the DMA interrupt runs below the ADC timer's priority.
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
-- **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
-  the strips over parallel outputs (e.g. OctoWS2811); the wiring, pin order and colour order to use
-  are under **Installed strips** above. The same layout config as the simulator, and
-  the panel's command contract above. Two clocks: call `Show::pushAudio()` whenever `bandOut` is
-  ready, and `Show::render()` + `leds.show()` whenever the previous frame has finished sending.
+- **LED output firmware:** done 2026-10-05, in the Visualizer sketch
+  ([LED output](#led-output-the-ceiling-firmware)). Still to check on the ceiling: the Wiring test
+  orientation, the real current draw against the 160 W estimate limit, and whether the slower
+  effects (Sparkle at 172 LED frames/s) look any different from the simulator's 258/s.
 - **Effect design next steps:** make Sparkle's bursts cheaper before going past ~900 LEDs; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage
   drop / injection points, and showing the Teensy's actual LED output for comparison.
