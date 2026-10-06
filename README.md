@@ -605,6 +605,34 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
 - **LED hardware plan:**
   - **Budget:** WS2815 (12 V, 30 LEDs/m) strips on hand, 40 m total; up to 20 m (600 LEDs) per
     installation, two installations planned in ~12 × 12 ft rooms.
+  - **Installed strips (mapped with `LED_Test` mode 5, 2026-10-05).** Use this when porting the
+    effects to the Teensy:
+    - **What's installed:** 10 × 2 m WS2815 strips, 30 LEDs/m. Five outputs, each 2 strips chained
+      (120 LEDs), 600 LEDs in total.
+    - **Colour order:** **RGB** (`WS2811_RGB`), not GRB. Checked 2026-09-30.
+    - **Output order:** the 10 strips, left to right as the user sees them:
+
+      | Position (left → right) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+      |---|---|---|---|---|---|---|---|---|---|---|
+      | Teensy pin | 28 | 28 | 24 | 24 | 25 | 25 | 27 | 27 | 26 | 26 |
+      | Strip on that output | 2nd | 1st | 2nd | 1st | 2nd | 1st | 2nd | 1st | 2nd | 1st |
+
+    - **Direction:** data enters **every strip at the bottom**, and each strip runs bottom → top.
+      The 2nd strip of a pair is fed by a return wire from the top of the 1st strip, so this is
+      **not serpentine**: use `serpentine = false`.
+    - **OctoWS2811 pin list:** `{26, 27, 25, 24, 28}` (right to left; this is what `LED_Test` uses).
+      With it, LED index order runs strip by strip starting at the rightmost strip. Strip *n* of
+      the grid is position 10 − *n*, and output *k* holds strips 2*k* and 2*k*+1, as `GridConfig`
+      already splits them.
+    - **Spacing:** 30.5 cm between strips, as in the default layout (the user confirmed that's the
+      planned installation spacing).
+    - **Mirroring:** `GridConfig` always places strip 0 at the left (lowest x), so a layout built
+      from it comes out **mirrored left-to-right** against this installation. To fix it, the layout
+      needs a mirror (or origin-corner) option, applied the same way in the simulator
+      (`sim/layout.py`) and `lc::Layout`. "Bottom" is the end where data enters, as the user sees
+      it; map it to the layout's y origin when adding that option.
+    - **Check on hardware after porting:** `LED_Test` mode 1 (comet) should run up each strip from
+      the bottom, moving right to left.
   - **Data outputs:** planned as **5 outputs, 2 strips (120 LEDs) each**, about 258 updates/s
     (the default layout). 1 output of 600 ≈ 55/s, 2 ≈ 107/s; 10 single strips (≈ 480/s) would avoid
     running a data jumper back from each strip's far end but doubles the data wires.
@@ -612,7 +640,8 @@ python sim/simulator.py --control-port 5051 --control-wait 0   # ...and don't wa
     depends on total LEDs, not outputs, and the DMA interrupt runs below the ADC timer's priority.
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
 - **LED output firmware:** a Teensy sketch that runs `effects/` on the Visualizer's `bandOut` and drives
-  the strips over parallel outputs (e.g. OctoWS2811). The same layout config as the simulator, and
+  the strips over parallel outputs (e.g. OctoWS2811); the wiring, pin order and colour order to use
+  are under **Installed strips** above. The same layout config as the simulator, and
   the panel's command contract above. Two clocks: call `Show::pushAudio()` whenever `bandOut` is
   ready, and `Show::render()` + `leds.show()` whenever the previous frame has finished sending.
 - **Effect design next steps:** make Sparkle's bursts cheaper before going past ~900 LEDs; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
