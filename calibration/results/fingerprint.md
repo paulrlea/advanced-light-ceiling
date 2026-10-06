@@ -47,26 +47,28 @@ identification when it happened.
 
 | Condition | Hypotheses | Found | Other | Wrong | Miss | ≤3 s | ≤5 s | Median | p90 |
 |---|---|---|---|---|---|---|---|---|---|
-| clean | none (thr 45) | 260 | | 0 | 12 | 246 | 258 | 1.5 | 2.5 |
-| basscut | none | 255 | | 0 | 17 | 181 | 229 | 2.0 | 5.3 |
-| blend0 | none | 109 | 110 | 0 | 53 | 59 | 89 | 3.0 | 6.0 |
-| blend-6 | none | 43 | 201 | 0 | 28 | 16 | 30 | 3.5 | 6.5 |
-| stretch+8 (vocoder) | none | 57 | | 0 | 215 | 9 | 26 | 5.5 | 9.5 |
-| clean | stretch (thr 76) | 259 | | 0 | 13 | 192 | 249 | 2.5 | 4.0 |
-| wsola+4 | stretch | 208 | | 0 | 64 | 36 | 110 | 5.0 | 8.5 |
-| wsola+8 | stretch | 226 | | 0 | 46 | 58 | 141 | 4.5 | 8.0 |
-| stretch+4 (vocoder) | stretch | 178 | | 0 | 94 | 7 | 60 | 6.5 | 9.0 |
-| stretch+8 (vocoder) | stretch | 176 | | 0 | 96 | 2 | 54 | 6.2 | 8.5 |
-| stretch−8 (vocoder) | stretch | 167 | | 0 | 105 | 1 | 53 | 6.5 | 9.0 |
-| resample+8 | stretch | 0 | | 4 | 268 | | | | |
-| clean | both (thr 81) | 258 | | 0 | 14 | 184 | 244 | 2.5 | 4.5 |
-| resample+8 | both | 230 | | 1 | 41 | 24 | 141 | 5.0 | 7.5 |
-| wsola+8 | both | 225 | | 0 | 47 | 58 | 134 | 4.5 | 8.0 |
-| blend0 | both | 94 | 98 | 0 | 80 | 21 | 53 | 5.0 | 8.0 |
+| clean | none (thr 47) | 253 | | 0 | 19 | 240 | 251 | 1.5 | 3.0 |
+| basscut | none | 247 | | 0 | 25 | 173 | 220 | 2.5 | 5.5 |
+| blend0 | none | 98 | 106 | 0 | 68 | 48 | 79 | 3.5 | 6.5 |
+| blend-6 | none | 38 | 193 | 1 | 40 | 12 | 24 | 4.0 | 6.7 |
+| stretch+8 (vocoder) | none | 45 | | 0 | 227 | 6 | 18 | 5.5 | 9.3 |
+| clean | stretch (thr 85) | 252 | | 0 | 20 | 167 | 233 | 2.5 | 4.5 |
+| wsola+4 | stretch | 191 | | 0 | 81 | 18 | 86 | 5.5 | 9.0 |
+| wsola+8 | stretch | 213 | | 0 | 59 | 38 | 120 | 5.0 | 8.5 |
+| stretch+4 (vocoder) | stretch | 154 | | 0 | 118 | 2 | 38 | 6.5 | 9.0 |
+| stretch+8 (vocoder) | stretch | 155 | | 0 | 117 | 0 | 28 | 7.0 | 9.0 |
+| stretch−8 (vocoder) | stretch | 143 | | 0 | 129 | 0 | 26 | 6.5 | 9.0 |
+| resample+8 | stretch | 0 | | 0 | 272 | | | | |
+| clean | both (thr 89) | 252 | | 0 | 20 | 162 | 232 | 2.5 | 4.5 |
+| resample+8 | both | 221 | | 0 | 51 | 12 | 116 | 5.0 | 7.5 |
+| wsola+8 | both | 213 | | 0 | 59 | 38 | 119 | 5.0 | 8.5 |
+| blend0 | both | 79 | 95 | 0 | 98 | 11 | 39 | 5.5 | 8.5 |
 
 Dense profile, same protocol: clean 264/272 (median 1.0 s), vocoder stretch ±8 under `stretch`
 225 and 221 found (median 5.0 s), resample+8 under `both` 247 (3.5 s), blends 126+112 / 48+205.
-Better recall on damaged audio, no faster, at twice the database and lookups.
+Better recall on damaged audio, no faster, at twice the database and lookups. (Run before the
+sample-rate fix below, with a different hold-out set and thresholds 44 / 108 / 112, so compare it
+loosely.)
 
 ## Position in the track (`fingerprint.py position`, 78 tracks × 3 excerpts, lean)
 
@@ -97,30 +99,32 @@ offset of the winning pile. Checked against the true excerpt start:
 **Sample rates:** 7 of the 78 tracks are 48 kHz. The first runs fingerprinted them on their own
 23.4 Hz bin grid, which was self-consistent in the test but wrong for a real database (the Teensy
 always hears 44.1 kHz) and put their positions 8.8% off. `load_audio` now brings everything to
-44.1 kHz; the lean tables above are from the rerun with that fix, the dense summary from before it.
+44.1 kHz; the lean tables above are from the rerun with that fix (2026-09-21; the first run found 2–8% more
+in each row under slightly lower thresholds, 45 / 76 / 81, because its hold-out set differed), the
+dense summary from before it.
 
 ## What the numbers say
 
 - **Clean or EQ'd audio identifies in 1–3 s** with no wrong answers. The input is line level from
   the mixer, not a phone in a room, so this is the normal case.
-- **Blends resolve to one of the two tracks** about 80% of the time within 10 s; the louder one
+- **Blends resolve to one of the two tracks** about 75% of the time within 10 s (204 of 272 at equal level); the louder one
   wins. During a DJ transition the incoming track is quiet for 30–60 s, so the ceiling keeps the
   outgoing track until the new one dominates, which is the right behaviour.
-- **Key-locked tempo changes are the weak spot:** 65–83% found, median 4.5–6.5 s, depending on
+- **Key-locked tempo changes are the weak spot:** 53–78% found, median 5–7 s, depending on
   how much the stretcher smears the peaks. The speed itself barely matters (+4% and +8% score the
   same); what matters is the stretching algorithm. Real DJ software is better than the phase
   vocoder here but not as clean as WSOLA.
-- **Pitch-following speed changes need the extra 16 hypotheses** (`both`), then 85% identify with
+- **Pitch-following speed changes need the extra 16 hypotheses** (`both`), then 81% identify with
   a 5 s median.
 - **More hypotheses cost time, not accuracy:** the noise floor of unknown tracks rises with the
-  number of lookups (threshold 45 → 76 → 81 votes), and so does the time to reach it (clean median
+  number of lookups (threshold 47 → 85 → 89 votes), and so does the time to reach it (clean median
   1.5 → 2.5 s). A live BPM estimate that picks *one* speed hypothesis per candidate track would
   give the `none` numbers under a tempo change. The autocorrelation estimator in
   `fingerprint.py tempo` is within 2% of the labelled BPM in 84% of 8 s windows (no octave errors,
   16% off during breaks and ambiguous passages), which is the missing piece.
 - **Looser thresholds are not worth it:** at the 98th percentile of unknown scores (2% of unknown
-  10 s excerpts fire) vocoder-stretch recall goes from 176 to 241 and clean median from 1.5 to
-  1.0 s, but an unknown track playing for minutes would almost certainly trigger a false
+  10 s excerpts fire) vocoder-stretch recall rose from 176 to 241 of 272 and clean median from 1.5
+  to 1.0 s (first run), but an unknown track playing for minutes would almost certainly trigger a false
   identification. Keep the strict threshold and require the same answer twice.
 
 ## Compute (this PC, single process, numpy)

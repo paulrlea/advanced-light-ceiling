@@ -168,8 +168,8 @@ are dumped next to the fingerprints so `report` can try other margins and quanti
 
 **Results:** [results/fingerprint.md](results/fingerprint.md). In short (2026-09-18, lean profile):
 clean audio identifies in 1.5 s median with no wrong answers; a bass kill costs nothing; blends
-resolve to one of the two tracks 80% of the time; key-locked tempo changes are the weak spot
-(65–83% found, 4.5–6.5 s, depending on the stretching algorithm); the match also gives the position
+resolve to one of the two tracks 75% of the time; key-locked tempo changes are the weak spot
+(53–78% found, 5–7 s, depending on the stretching algorithm); the match also gives the position
 in the track to 3 ms (36 ms under a tempo change), except in 4% of cases where it lands a whole
 number of bars away on an identical loop, which a near-tied second pile gives away; the database is
 155 kB per track, and matching is 11–330 ms per 10 s of audio on the PC depending on the hypothesis set.
