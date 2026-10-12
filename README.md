@@ -51,6 +51,9 @@ recordings/     band recordings saved from the simulator (created on first recor
 
 ## Hardware
 
+Building your own: [BUILD_GUIDE.md](BUILD_GUIDE.md) (parts, controller, firmware, first light) and
+[Hardware/STRIP_ASSEMBLY.md](Hardware/STRIP_ASSEMBLY.md) (conduit, channel, strip wiring, wire sizing).
+
 Parts and cost: [BOM.md](BOM.md) (one 20 m installation, paid vs. retail, custom PCB estimate).
 
 Controller PCB (schematic and routed board done, not yet ordered): [Hardware/PCB_PLAN.md](Hardware/PCB_PLAN.md)
