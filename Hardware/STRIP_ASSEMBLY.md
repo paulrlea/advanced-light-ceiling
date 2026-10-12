@@ -12,21 +12,7 @@ the README's output table.
 
 ## Layout
 
-```
-                 north: strip tops (2.00 m)
-   1   2   3   4   5   6   7   8   9  10        position, left → right looking up
-   |   |   |   |   |   |   |   |   |   |
- ==+===+===+===+===+===+===+===+===+===+==  1.75 m   conduit 4
-   |   |   |   |   |   |   |   |   |   |
- ==+===+===+===+===+===+===+===+===+===+==  1.25 m   conduit 3
-   |   |   |   |   |   |   |   |   |   |    1.00 m   channel joint (printed connector)
- ==+===+===+===+===+===+===+===+===+===+==  0.75 m   conduit 2
-   |   |   |   |   |   |   |   |   |   |
- ==+===+===+===+===+===+===+===+===+===+==  0.25 m   conduit 1  ← wire bundle
-   |   |   |   |   |   |   |   |   |   |
-                 south: strip starts, data in (0.00 m)
- <-------------- 9 × 30.5 cm = 274.5 cm -------------->
-```
+![Ceiling layout, looking up: ten strips crossing four conduits, coloured by controller output](diagrams/img/layout_top.svg)
 
 | Item | Value | Notes |
 |---|---|---|
@@ -59,21 +45,24 @@ straps** (one-hole or two-hole) screwed into joists or anchors. **Drop-ceiling g
 
 Each 2 m strip lives in **two 1 m channel pieces** butted together:
 
-```
-south 0 m            0.5 m              1.0 m              1.5 m            2.0 m north
-  |================ channel 1 ===========|=========== channel 2 ===============|
-  |-- ½ diffuser --|-------------- 1 m diffuser --------------|-- ½ diffuser --|
-         ↑ conduit 1 (0.25)    ↑ conduit 2 (0.75)  ↑ connector   ↑ conduit 3 (1.25)  ↑ conduit 4 (1.75)
-```
+![One strip from the side: conduits, clips, the channel joint and the staggered diffuser](diagrams/img/strip_side.svg)
+
+![The printed parts: spacer, EMT clip, cable organizer and connector](diagrams/img/parts_lineup.png)
 
 - **Connector:** one per strip, centred on the channel joint at 1.0 m (V notches mark the middle).
 - **EMT clip + spacer:** one pair at each conduit crossing, so four per strip. Screw each EMT clip
   onto its spacer first (#8 × 1/2" pan head, up through the spacer's counterbore), then snap the
   clip onto the conduit, then snap the channel into the spacer's claw.
+
+  ![The stack at each conduit crossing, exploded: conduit, EMT clip, spacer, screw, channel, strip, diffuser](diagrams/img/clip_stack_exploded.png)
+
+  ![The same stack assembled, seen from below](diagrams/img/clip_stack.png)
 - **Staggered diffuser:** cut half of the diffusers in two (10 × 1 m → 20 × 0.5 m) and lay each
   strip's diffuser as **½ + 1 + ½**. The diffuser joints then fall at 0.5 m and 1.5 m, away from
   the channel joint at 1.0 m, so no seam in the diffuser sits on the channel seam. It uses no
   extra diffuser: 20 m of channel still takes 20 m of diffuser.
+
+  ![The channel joint, exploded: connector above, one diffuser piece running over the joint](diagrams/img/channel_joint_exploded.png)
 - **Cable organizers:** on the backs of the channels wherever wires run along a strip (see the two
   wiring options below), about one every 20–30 cm.
 
@@ -119,20 +108,14 @@ feeds (12 V, GND and data) run along that conduit, zip-tied every ~30 cm. At eac
 leaves the bundle and runs about 30 cm (1 ft) south along the back of the channel, in an
 organizer, to the strip's input end.
 
+![Seen from above with the ceiling removed: the bundle along conduit 1, and one feed turning south through the organizers to the strip input](diagrams/img/crossing_wiring.png)
+
 ### Option B: one feed per pair (recommended)
 
 The 1st strip runs south → north, a short jumper crosses at the north end, and the 2nd strip runs
 north → south. One cable per pair carries 12 V, GND and data.
 
-```
-        1st strip (A)               2nd strip (B)
-north   ●───┐                   ┌───●       short jumper: 12 V, GND, DO→DI, BO→BI
-  c4 ═══╪═══╧═══════════════════╧═══╪═══    (about 0.8 m via conduit 4)
-        │ ▲                         │ ▼
-        │ │                         │
-  c1 ═══╪═╪═ bundle ════════════════╪═══
-south   ● data + 12 V in            ● end of chain
-```
+![Option B wiring: one feed per pair, short jumpers at the north end](diagrams/img/wiring_option_b.svg)
 
 - **Feeds:** 5 cables, each 12 V + GND + DATA, to the south end of each pair's 1st strip.
 - **Jumper:** at the north end, along the 1st strip's back to conduit 4, across, and back up the
@@ -162,16 +145,7 @@ south   ● data + 12 V in            ● end of chain
 The first ceiling is wired this way. Every strip runs south → north with its own power feed. It
 needs twice the feeds and a long return jumper, but has the least voltage drop.
 
-```
-        1st strip (A)               2nd strip (B)
-north   ●─────┐  DO/BO out            ●
-        │     │  jumper runs back     │
-  c4 ═══╪═════╧══ crosses on c4 ══════╪═══   jumper: data + BO→BI + GND
-        │                       │     │
-        │                       └───► │      ... then south along B's back
-  c1 ═══╪═══ bundle ════════════╤═════╪═══
-south   ● data + 12 V in        └───► ● data (from jumper) + 12 V (own feed) in
-```
+![Option A wiring: a power feed to every strip, long return jumpers](diagrams/img/wiring_option_a.svg)
 
 - **Feeds:** 10 power feeds (12 V + GND), one to the south end of every strip. Five data feeds
   (DATA + GND) go to the 1st strip of each pair.

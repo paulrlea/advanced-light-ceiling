@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520">
+<defs><marker id="arrow222" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#222"/></marker><marker id="arrowc62828" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c62828"/></marker><marker id="arrow2e7d32" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2e7d32"/></marker><marker id="arrow777" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#777"/></marker><marker id="arrowd62728" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#d62728"/></marker><marker id="arrow2ca02c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2ca02c"/></marker><marker id="arrow1f77b4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f77b4"/></marker><marker id="arrowe6a100" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e6a100"/></marker><marker id="arrow9467bd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9467bd"/></marker></defs>
+<rect x="0.0" y="0.0" width="1200.0" height="520.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1" />
+<text x="600.0" y="36.0" font-size="22" text-anchor="middle" fill="#222" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">One strip from the side (heights not to scale)</text>
+<rect x="50.0" y="76.0" width="1100.0" height="14.0" rx="0" fill="#e8e4dc" stroke="none" stroke-width="1" />
+<text x="50.0" y="68.0" font-size="12" text-anchor="start" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">ceiling</text>
+<circle cx="225.0" cy="128.0" r="18" fill="#8a8f95" stroke="#222" stroke-width="1.5"/>
+<rect x="211.0" y="144.0" width="28.0" height="26.0" rx="0" fill="#3a73cc" stroke="#222" stroke-width="1" />
+<rect x="211.0" y="170.0" width="28.0" height="26.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<text x="225.0" y="133.0" font-size="13" text-anchor="middle" fill="#fff" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">1</text>
+<circle cx="475.0" cy="128.0" r="18" fill="#8a8f95" stroke="#222" stroke-width="1.5"/>
+<rect x="461.0" y="144.0" width="28.0" height="26.0" rx="0" fill="#3a73cc" stroke="#222" stroke-width="1" />
+<rect x="461.0" y="170.0" width="28.0" height="26.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<text x="475.0" y="133.0" font-size="13" text-anchor="middle" fill="#fff" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">2</text>
+<circle cx="725.0" cy="128.0" r="18" fill="#8a8f95" stroke="#222" stroke-width="1.5"/>
+<rect x="711.0" y="144.0" width="28.0" height="26.0" rx="0" fill="#3a73cc" stroke="#222" stroke-width="1" />
+<rect x="711.0" y="170.0" width="28.0" height="26.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<text x="725.0" y="133.0" font-size="13" text-anchor="middle" fill="#fff" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">3</text>
+<circle cx="975.0" cy="128.0" r="18" fill="#8a8f95" stroke="#222" stroke-width="1.5"/>
+<rect x="961.0" y="144.0" width="28.0" height="26.0" rx="0" fill="#3a73cc" stroke="#222" stroke-width="1" />
+<rect x="961.0" y="170.0" width="28.0" height="26.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<text x="975.0" y="133.0" font-size="13" text-anchor="middle" fill="#fff" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">4</text>
+<rect x="101.0" y="196.0" width="498.0" height="22.0" rx="0" fill="#9aa0a6" stroke="#222" stroke-width="1" />
+<rect x="601.0" y="196.0" width="498.0" height="22.0" rx="0" fill="#9aa0a6" stroke="#222" stroke-width="1" />
+<rect x="568.2" y="178.0" width="63.5" height="18.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<rect x="106.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="123.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="139.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="156.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="173.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="189.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="206.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="223.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="239.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="256.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="273.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="289.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="306.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="323.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="339.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="356.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="373.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="389.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="406.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="423.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="439.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="456.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="473.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="489.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="506.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="523.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="539.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="556.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="573.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="589.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="606.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="623.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="639.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="656.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="673.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="689.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="706.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="723.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="739.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="756.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="773.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="789.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="806.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="823.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="839.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="856.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="873.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="889.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="906.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="923.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="939.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="956.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="973.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="989.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1006.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1023.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1039.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1056.3" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1073.0" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="1089.7" y="211.0" width="4.0" height="4.0" rx="0" fill="#fffbe0" stroke="#999" stroke-width="0.5" />
+<rect x="101.5" y="228.0" width="247.0" height="10.0" rx="0" fill="#f1f1f1" stroke="#222" stroke-width="1" />
+<text x="225.0" y="258.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">0.5 m diffuser</text>
+<rect x="351.5" y="228.0" width="497.0" height="10.0" rx="0" fill="#ffffff" stroke="#222" stroke-width="1" />
+<text x="600.0" y="258.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">1 m diffuser</text>
+<rect x="851.5" y="228.0" width="247.0" height="10.0" rx="0" fill="#f1f1f1" stroke="#222" stroke-width="1" />
+<text x="975.0" y="258.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">0.5 m diffuser</text>
+<text x="600.0" y="152.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">connector over the</text>
+<text x="600.0" y="168.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">channel joint (1.0 m)</text>
+<line x1="350.0" y1="238.0" x2="350.0" y2="280.0" stroke="#2e7d32" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 3"/>
+<line x1="850.0" y1="238.0" x2="850.0" y2="280.0" stroke="#2e7d32" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 3"/>
+<text x="350.0" y="296.0" font-size="12" text-anchor="start" fill="#2e7d32" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">diffuser joints at 0.5 m and 1.5 m: never on the channel joint</text>
+<text x="350.0" y="188.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">channel piece, 1 m</text>
+<text x="850.0" y="188.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">channel piece, 1 m</text>
+<text x="92.0" y="212.0" font-size="16" text-anchor="end" fill="#222" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">S</text>
+<text x="1108.0" y="212.0" font-size="16" text-anchor="start" fill="#222" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">N</text>
+<line x1="100.0" y1="360.0" x2="225.0" y2="360.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="100.0" y1="354.0" x2="100.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="225.0" y1="354.0" x2="225.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="162.5" y="354.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">25 cm</text>
+<line x1="225.0" y1="360.0" x2="475.0" y2="360.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="225.0" y1="354.0" x2="225.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="475.0" y1="354.0" x2="475.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="350.0" y="354.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">50 cm</text>
+<line x1="475.0" y1="360.0" x2="725.0" y2="360.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="475.0" y1="354.0" x2="475.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="725.0" y1="354.0" x2="725.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="600.0" y="354.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">50 cm</text>
+<line x1="725.0" y1="360.0" x2="975.0" y2="360.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="725.0" y1="354.0" x2="725.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="975.0" y1="354.0" x2="975.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="850.0" y="354.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">50 cm</text>
+<line x1="975.0" y1="360.0" x2="1100.0" y2="360.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="975.0" y1="354.0" x2="975.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="1100.0" y1="354.0" x2="1100.0" y2="366.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="1037.5" y="354.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">25 cm</text>
+<line x1="100.0" y1="400.0" x2="1100.0" y2="400.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="100.0" y1="394.0" x2="100.0" y2="406.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="1100.0" y1="394.0" x2="1100.0" y2="406.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="600.0" y="394.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">2.00 m strip (60 LEDs)</text>
+<rect x="100.0" y="448.0" width="16.0" height="16.0" rx="0" fill="#8a8f95" stroke="#222" stroke-width="1" />
+<text x="124.0" y="461.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">1/2" EMT conduit</text>
+<rect x="360.0" y="448.0" width="16.0" height="16.0" rx="0" fill="#3a73cc" stroke="#222" stroke-width="1" />
+<text x="384.0" y="461.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">EMT clip (print)</text>
+<rect x="620.0" y="448.0" width="16.0" height="16.0" rx="0" fill="#ef7b22" stroke="#222" stroke-width="1" />
+<text x="644.0" y="461.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">spacer / connector (print)</text>
+<rect x="880.0" y="448.0" width="16.0" height="16.0" rx="0" fill="#9aa0a6" stroke="#222" stroke-width="1" />
+<text x="904.0" y="461.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">aluminium channel</text>
+<text x="100.0" y="496.0" font-size="13" text-anchor="start" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">Stack at each conduit: ceiling → conduit (strapped flush) → EMT clip → spacer → channel. Channel face ≈ 46 mm below the ceiling.</text>
+</svg>

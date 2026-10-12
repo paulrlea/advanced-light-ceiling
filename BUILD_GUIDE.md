@@ -13,6 +13,7 @@ for a different room.
 | [Hardware/clips/README.md](Hardware/clips/README.md) | The printed channel parts: spacer, EMT clip, connector, cable organizer |
 | [Hardware/PCB_PLAN.md](Hardware/PCB_PLAN.md), [Hardware/PARTS_ORDER.md](Hardware/PARTS_ORDER.md) | The controller PCB |
 | [Hardware/enclosure/README.md](Hardware/enclosure/README.md) | The printed controller box |
+| [Hardware/diagrams/](Hardware/diagrams/README.md) | How the figures in these guides are made |
 | [README.md](README.md) | Signal chain, firmware, serial protocol, PC tools, measured results |
 | [BOM.md](BOM.md) | Prices, paid and retail |
 
@@ -20,6 +21,9 @@ for a different room.
 
 - **The ceiling:** 600 addressable LEDs in ten diffused aluminium channels, hung from four 1/2" EMT
   conduits on printed clips.
+
+![Ceiling layout, looking up](Hardware/diagrams/img/layout_top.svg)
+
 - **The controller:** a Teensy 4.1 takes line-level stereo audio, runs the FFT and the effects, and
   drives the strips on five data outputs (two strips per output, about 258 frames/s).
 - **Control (optional):** a Le Potato with an Akai MPK mini as a control panel, or the PC
@@ -41,6 +45,8 @@ Four reels give eight 2 m strips plus four 1 m offcuts. Splicing the offcuts in 
 last two strips ([strip prep](Hardware/STRIP_ASSEMBLY.md#preparing-the-strips)).
 
 **Mounting**
+
+![The printed parts](Hardware/diagrams/img/parts_lineup.png)
 
 | Item | Qty | Notes |
 |---|---:|---|

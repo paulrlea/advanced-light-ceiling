@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="960" viewBox="0 0 1180 960">
+<defs><marker id="arrow222" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#222"/></marker><marker id="arrowc62828" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c62828"/></marker><marker id="arrow2e7d32" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2e7d32"/></marker><marker id="arrow777" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#777"/></marker><marker id="arrowd62728" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#d62728"/></marker><marker id="arrow2ca02c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2ca02c"/></marker><marker id="arrow1f77b4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f77b4"/></marker><marker id="arrowe6a100" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e6a100"/></marker><marker id="arrow9467bd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9467bd"/></marker></defs>
+<rect x="0.0" y="0.0" width="1180.0" height="960.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1" />
+<text x="590.0" y="40.0" font-size="22" text-anchor="middle" fill="#222" font-weight="bold" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">Ceiling layout, looking up (default: 10 × 2 m strips)</text>
+<rect x="250.0" y="110.0" width="732.0" height="732.0" rx="0" fill="#fafafa" stroke="#222" stroke-width="2" />
+<text x="616.0" y="98.0" font-size="13" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">NORTH (strip tops)</text>
+<text x="616.0" y="864.0" font-size="13" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">SOUTH: data and power enter here</text>
+<rect x="311.5" y="622.0" width="609.0" height="8.0" rx="4" fill="#8a8f95" stroke="none" stroke-width="1" />
+<text x="930.5" y="631.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">c1 · 0.25 m</text>
+<rect x="311.5" y="522.0" width="609.0" height="8.0" rx="4" fill="#8a8f95" stroke="none" stroke-width="1" />
+<text x="930.5" y="531.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">c2 · 0.75 m</text>
+<rect x="311.5" y="422.0" width="609.0" height="8.0" rx="4" fill="#8a8f95" stroke="none" stroke-width="1" />
+<text x="930.5" y="431.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">c3 · 1.25 m</text>
+<rect x="311.5" y="322.0" width="609.0" height="8.0" rx="4" fill="#8a8f95" stroke="none" stroke-width="1" />
+<text x="930.5" y="331.0" font-size="13" text-anchor="start" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">c4 · 1.75 m</text>
+<rect x="336.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#9467bd" stroke="#222" stroke-width="0.8" />
+<text x="341.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">1</text>
+<rect x="397.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#9467bd" stroke="#222" stroke-width="0.8" />
+<text x="402.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">2</text>
+<rect x="458.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#e6a100" stroke="#222" stroke-width="0.8" />
+<text x="463.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">3</text>
+<rect x="519.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#e6a100" stroke="#222" stroke-width="0.8" />
+<text x="524.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">4</text>
+<rect x="580.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#1f77b4" stroke="#222" stroke-width="0.8" />
+<text x="585.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">5</text>
+<rect x="641.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#1f77b4" stroke="#222" stroke-width="0.8" />
+<text x="646.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">6</text>
+<rect x="702.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#2ca02c" stroke="#222" stroke-width="0.8" />
+<text x="707.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">7</text>
+<rect x="763.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#2ca02c" stroke="#222" stroke-width="0.8" />
+<text x="768.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">8</text>
+<rect x="824.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#d62728" stroke="#222" stroke-width="0.8" />
+<text x="829.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">9</text>
+<rect x="885.5" y="276.0" width="10.0" height="400.0" rx="0" fill="#d62728" stroke="#222" stroke-width="0.8" />
+<text x="890.5" y="720.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">10</text>
+<text x="301.5" y="720.0" font-size="12" text-anchor="end" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">position</text>
+<line x1="823.5" y1="732.0" x2="896.5" y2="732.0" stroke="#d62728" stroke-width="3" stroke-linecap="round"/>
+<text x="860.0" y="750.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">pin 26</text>
+<line x1="701.5" y1="732.0" x2="774.5" y2="732.0" stroke="#2ca02c" stroke-width="3" stroke-linecap="round"/>
+<text x="738.0" y="750.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">pin 27</text>
+<line x1="579.5" y1="732.0" x2="652.5" y2="732.0" stroke="#1f77b4" stroke-width="3" stroke-linecap="round"/>
+<text x="616.0" y="750.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">pin 25</text>
+<line x1="457.5" y1="732.0" x2="530.5" y2="732.0" stroke="#e6a100" stroke-width="3" stroke-linecap="round"/>
+<text x="494.0" y="750.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">pin 24</text>
+<line x1="335.5" y1="732.0" x2="408.5" y2="732.0" stroke="#9467bd" stroke-width="3" stroke-linecap="round"/>
+<text x="372.0" y="750.0" font-size="12" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">pin 28</text>
+<path d="M 160.0 635.0 L 900.5 635.0" fill="none" stroke="#222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="10.0" y="601.0" width="150.0" height="68.0" rx="6" fill="#fff" stroke="#222" stroke-width="1.5" />
+<text x="85.0" y="625.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">controller,</text>
+<text x="85.0" y="643.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">12 V supply,</text>
+<text x="85.0" y="661.0" font-size="13" text-anchor="middle" fill="#222" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">fuse block</text>
+<text x="85.0" y="691.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">wire bundle</text>
+<text x="85.0" y="707.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">on conduit 1</text>
+<line x1="341.5" y1="138.0" x2="890.5" y2="138.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="341.5" y1="132.0" x2="341.5" y2="144.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="890.5" y1="132.0" x2="890.5" y2="144.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="616.0" y="132.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">9 × 30.5 cm = 274.5 cm</text>
+<line x1="890.5" y1="138.0" x2="951.5" y2="138.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="890.5" y1="132.0" x2="890.5" y2="144.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="951.5" y1="132.0" x2="951.5" y2="144.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="921.0" y="132.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">30.5 cm</text>
+<line x1="250.0" y1="892.0" x2="982.0" y2="892.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="250.0" y1="886.0" x2="250.0" y2="898.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="982.0" y1="886.0" x2="982.0" y2="898.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="616.0" y="908.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">room 366 cm (12 ft)</text>
+<line x1="291.5" y1="276.0" x2="291.5" y2="676.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="285.5" y1="276.0" x2="297.5" y2="276.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="285.5" y1="676.0" x2="297.5" y2="676.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="283.5" y="476.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif" transform="rotate(-90 283.5 476.0)">2 m strips</text>
+<line x1="236.0" y1="110.0" x2="236.0" y2="276.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="230.0" y1="110.0" x2="242.0" y2="110.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<line x1="230.0" y1="276.0" x2="242.0" y2="276.0" stroke="#777" stroke-width="1" stroke-linecap="round"/>
+<text x="228.0" y="193.0" font-size="12" text-anchor="middle" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif" transform="rotate(-90 228.0 193.0)">83 cm</text>
+<text x="250.0" y="930.0" font-size="13" text-anchor="start" fill="#777" font-weight="normal" style="font-family:Segoe UI,Helvetica,Arial,sans-serif">Strip colour = controller output (LED_Test mode 5 shows the same colours). On each output the right-hand strip is the 1st.</text>
+</svg>

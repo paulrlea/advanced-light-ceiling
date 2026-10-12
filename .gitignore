@@ -35,3 +35,6 @@ Hardware/kicad/**/fp-info-cache
 .venv-cad/
 # Enclosure preview renders and dummy meshes (regenerable)
 Hardware/enclosure/out/preview/
+
+# Build-guide diagram meshes and raw renders (regenerable; the labelled images in img/ are committed)
+Hardware/diagrams/out/
