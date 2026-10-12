@@ -134,6 +134,9 @@ results, gotchas and open items. This file only covers how to operate in this en
 - **Enclosure:** `Hardware/enclosure/enclosure.py` (build123d, run with `.venv-cad`) writes the
   printable base/cover; `--check` tests them against dummy boards. It reads nothing from KiCad, so
   if the board's holes or edge parts move, update its parameters. See its README.
+- **Assembly guide:** `Hardware/assembly/assembly_guide.py` (KiCad's `python.exe`) prints
+  `LightCeiling_PCB_Assembly.pdf` from the board file via headless Edge. Drawings follow the board;
+  step text and part values are hand-written in the script, so update them if a part changes.
 - **After any board change** the Gerbers in `Hardware/fab/` are stale; re-export them (the commands
   are in the plan) before anyone orders.
 

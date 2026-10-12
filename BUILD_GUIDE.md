@@ -96,8 +96,10 @@ data. There are two ways to build it:
 - **Controller PCB:** schematic and routed board in `Hardware/kicad/`, Gerbers in `Hardware/fab/`,
   parts in [PARTS_ORDER.md](Hardware/PARTS_ORDER.md). It plugs the Teensy, the level shifters and
   an optional PCM1808 module into sockets, and has 8 strip outputs with 100 Ω series resistors.
-  **Status:** routed and design-rule clean, but not yet ordered or built. Read
-  [PCB_PLAN.md](Hardware/PCB_PLAN.md) before ordering.
+  **Status:** boards received 2026-10-12, not yet assembled. To populate one, print
+  [LightCeiling_PCB_Assembly.pdf](Hardware/assembly/LightCeiling_PCB_Assembly.pdf): step-by-step,
+  with what to fit for the front-end, PCM1808 and DJ-mixer options. It is generated from the
+  board file by `Hardware/assembly/assembly_guide.py` (run with KiCad's Python).
 - **Hand-wired (how the first ceiling runs):** protoboard with:
   - The [analog front end](README.md#front-end-per-channel-l--pin-14--a0-r--pin-15--a1) on pins
     14/15.

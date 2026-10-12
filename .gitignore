@@ -38,3 +38,6 @@ Hardware/enclosure/out/preview/
 
 # Build-guide diagram meshes and raw renders (regenerable; the labelled images in img/ are committed)
 Hardware/diagrams/out/
+
+# Assembly guide: the HTML the PDF is printed from (regenerable)
+Hardware/assembly/out/
