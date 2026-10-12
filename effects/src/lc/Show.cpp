@@ -54,7 +54,11 @@ void Show::applyColorForEffect() {
   const int8_t signature = e ? e->signaturePalette() : kNoPalette;
   uint8_t next = globalPalette_;
   if (colorMode_ == kColorDefaults) {
-    if (signature >= 0 && signature < kPaletteCount) next = static_cast<uint8_t>(signature);
+    // Every effect starts in its own colours: its signature palette, or the default. A palette
+    // picked by hand only lasts until the next effect change. The global palette follows what is
+    // showing, so a panel's key strip lights the palette that is actually on the ceiling.
+    next = signature >= 0 && signature < kPaletteCount ? static_cast<uint8_t>(signature) : kDefaultPalette;
+    globalPalette_ = next;
   } else if (colorMode_ == kColorRandom && colorStarted_) {
     // A multi-colour palette other than the one showing.
     const bool showingMulti = activePalette_ < kMultiPaletteCount;

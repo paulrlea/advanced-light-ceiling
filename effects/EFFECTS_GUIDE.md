@@ -124,6 +124,13 @@ more than one layout (`sim/layouts/`).
 - **Already display-tuned:** these are the Visualizer's bar heights, *after* its auto-gain and
   range/gamma contrast. Changing those settings changes what your effect sees. For
   decisions ("is this a hit?"), prefer `AudioFeatures`.
+- **Vocal estimate:** `audio.vocal[b]` (0–1, same bands and scale, mono) is the part of the mix
+  below 8 kHz that is sustained rather than a hit, optionally only where centre-panned
+  (`measureVocal()` in `Visualizer.ino`, mirrored in `sim/dsp.py`). It is a rough cue, not a
+  separated vocal: sustained synths and bass pass too, and fast pitch slides are partly suppressed
+  (`python sim/vocal_score.py` scores it against the Demucs vocal stems). Only the Teensy and
+  `--source pc` produce it; the synthetic, silence and recording sources leave it at 0. Frequency
+  rings' `vocals` pad uses it.
 - **Silence is exactly 0:** the Teensy's noise gate (and the PC audio and silence sources) sends
   all zeros when nothing plays. The simulator's synthetic music adds random noise of about ±0.03
   per band, so gate continuous triggers slightly above 0 (e.g. `treble > 0.05`) to ignore it.
@@ -269,7 +276,7 @@ out[i] = pal.cycle(u + offset);        // any u; never a seam, for colours that 
 
   | `color_mode` | On effect change |
   |---|---|
-  | 0 defaults | effects with a signature palette use it; the rest use the global palette |
+  | 0 defaults | the effect's signature palette, or Rainbow if it has none; a key press lasts until the next change |
   | 1 hold | the global palette stays on every effect |
   | 2 random | a different multi-colour palette |
   | 3 cycle | the global palette steps to the next multi-colour one every `color_cycle_s` |

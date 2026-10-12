@@ -15,6 +15,8 @@ SpectrumBars::SpectrumBars()
           makeParam("floor", "Dim glow on unlit LEDs so the layout stays visible", 0, 0.3f, 0.02f),
           makeParam("normalize", "Even out the bands: tame constant bass, lift constantly quiet treble", 0, 1, 0),
           makeParam("normalize_time_s", "Seconds of music the normalization averages over", 0.5f, 60, 4),
+          makeParam("from_end", "1 = bars grow from one end of the strips; 0 = from the centre line", 0, 1, 0, 1),
+          makeParam("reverse", "With from_end on: bars grow from the other end", 0, 1, 0, 1),
       } {}
 
 void SpectrumBars::begin(const Layout& layout) {
@@ -31,6 +33,7 @@ void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const A
   const uint8_t nb = bands.numBands;
   const bool alongY = p(kAxis) >= 0.5f;
   const bool mirror = p(kMirror) >= 0.5f;
+  const bool fromEnd = on(kFromEnd), reverse = on(kReverse);
   const float softness = maxf(p(kSoftness), 0.001f);
   const float floorLevel = p(kFloor);
   const Palette& pal = paletteOf(ctx);
@@ -54,8 +57,9 @@ void SpectrumBars::render(const Layout& layout, const AudioFrame& audio, const A
     else
       level = 0.5f * (bands.left[band] + bands.right[band]);
 
-    float distFromCentre = std::fabs(w - 0.5f) * 2.0f;
-    float intensity = clamp01((level - distFromCentre) / softness);
+    // How far up its bar this LED sits, 0 at the bar's base - 1 at full height.
+    const float height = fromEnd ? (reverse ? 1.0f - w : w) : std::fabs(w - 0.5f) * 2.0f;
+    float intensity = clamp01((level - height) / softness);
     float bandFrac = nb > 1 ? static_cast<float>(band) / (nb - 1) : 0.0f;
     const Rgb color = mixRgb(white, pal.cycle(p(kColorOffset) + p(kColorSpan) * bandFrac), p(kSaturation));
     out[i] = color * (floorLevel + (1.0f - floorLevel) * intensity);

@@ -4,6 +4,7 @@ namespace lc {
 
 void BandNormalizer::reset() {
   for (float& a : average_) a = 0;
+  loudest_ = 0;
   numBands_ = 0;
 }
 
@@ -23,16 +24,22 @@ void BandNormalizer::apply(const AudioFrame& in, AudioFrame& out, float strength
     average_[b] += (0.5f * (in.left[b] + in.right[b]) - average_[b]) * rate;
     loudest = maxf(loudest, average_[b]);
   }
+  loudest_ = loudest;
   if (loudest <= kQuietAverage) return;  // nothing playing: leave the (already zero) values alone
 
   // Lift quieter bands toward the loudest band, which is left alone, so overall
   // brightness stays put (effects have no auto-gain after this).
   for (uint8_t b = 0; b < n; b++) {
-    if (average_[b] <= kQuietAverage) continue;
-    float gain = std::pow(clampf(loudest / average_[b], 1.0f, kMaxBoost), strength);
-    out.left[b] = clamp01(in.left[b] * gain);
-    out.right[b] = clamp01(in.right[b] * gain);
+    const float g = gain(b, strength);
+    out.left[b] = clamp01(in.left[b] * g);
+    out.right[b] = clamp01(in.right[b] * g);
   }
+}
+
+float BandNormalizer::gain(uint8_t band, float strength) const {
+  if (band >= numBands_ || strength <= 0 || loudest_ <= kQuietAverage || average_[band] <= kQuietAverage)
+    return 1.0f;
+  return std::pow(clampf(loudest_ / average_[band], 1.0f, kMaxBoost), strength);
 }
 
 }  // namespace lc

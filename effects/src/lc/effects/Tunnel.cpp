@@ -19,19 +19,34 @@ Tunnel::Tunnel()
           makeParam("kick_sync", "1 = pull the beat toward detected kicks so it stays in time", 0, 1, 1, 1),
           makeParam("round", "1 = circles; 0 = rectangles that follow the room", 0, 1, 0, 1),
           makeParam("outward", "1 = rings flow out from the centre instead of in", 0, 1, 0, 1),
+          makeParam("angle_deg", "Turns the rings; 45 = diamonds pointing at the walls", 0, 90, 45, 5),
       } {}
 
-void Tunnel::begin(const Layout& layout) {
+void Tunnel::buildDistances(const Layout& layout) {
   const float cx = layout.minX() + 0.5f * layout.width();
   const float cy = layout.minY() + 0.5f * layout.height();
   const float hw = maxf(0.5f * layout.width(), 1.0f), hh = maxf(0.5f * layout.height(), 1.0f);
   square_.resize(layout.size());
   round_.resize(layout.size());
+  // Turn the room-relative position (-1..1 on each axis) by the angle; the rectangles are then
+  // measured in the turned frame. Circles look the same at any angle.
+  const float a = p(kAngle) * kPi / 180.0f;
+  const float ca = std::cos(a), sa = std::sin(a);
+  float squareMax = 1e-3f;
   for (size_t i = 0; i < layout.size(); i++) {
-    const float dx = std::fabs(layout[i].x - cx) / hw, dy = std::fabs(layout[i].y - cy) / hh;
-    square_[i] = maxf(dx, dy);
+    const float dx = (layout[i].x - cx) / hw, dy = (layout[i].y - cy) / hh;
+    const float u = std::fabs(ca * dx - sa * dy), v = std::fabs(sa * dx + ca * dy);
+    square_[i] = maxf(u, v);
+    squareMax = maxf(squareMax, square_[i]);
     round_[i] = std::sqrt(dx * dx + dy * dy) / 1.2f;  // corners slightly past the last ring
   }
+  // Turned rectangles reach past 1 in the corners; scale so the farthest LED is 1 again.
+  for (float& d : square_) d /= squareMax;
+  builtAngle_ = p(kAngle);
+}
+
+void Tunnel::begin(const Layout& layout) {
+  buildDistances(layout);
   clock_.reset();
   kick_ = 0;
   pulseBorn_ = -1e9;
@@ -40,6 +55,7 @@ void Tunnel::begin(const Layout& layout) {
 void Tunnel::render(const Layout& layout, const AudioFrame& audio, const AudioFeatures& features,
                     const RenderContext& ctx, Rgb* out) {
   (void)audio;
+  if (p(kAngle) != builtAngle_) buildDistances(layout);  // the knob moved; keep the beat going
   const Palette& pal = paletteOf(ctx);
   clock_.update(p(kBpm), on(kKickSync), features, ctx.dtS);
 

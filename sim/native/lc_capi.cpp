@@ -124,13 +124,16 @@ LC_API float lc_set_param(int i, float value) {
 }
 
 // One audio analysis frame (lc::Show::pushAudio); dt_s is the time since the previous audio frame.
-LC_API void lc_push_audio(float dt_s, const float* left, const float* right, int num_bands, float agc_ref_db) {
+// vocal may be null (the source has no vocal estimate): the frame's vocal bands are then 0.
+LC_API void lc_push_audio(float dt_s, const float* left, const float* right, const float* vocal, int num_bands,
+                          float agc_ref_db) {
   if (num_bands > lc::kMaxBands) num_bands = lc::kMaxBands;
   if (num_bands < 0) num_bands = 0;
   audio.numBands = static_cast<uint8_t>(num_bands);
   for (int b = 0; b < num_bands; b++) {
     audio.left[b] = left[b];
     audio.right[b] = right[b];
+    audio.vocal[b] = vocal ? vocal[b] : 0.0f;
   }
   audio.agcRefDb = agc_ref_db;
   show.pushAudio(audio, dt_s);
@@ -145,7 +148,7 @@ LC_API int lc_render_frame(double time_s, float dt_s, float brightness, unsigned
 // Lock-step: one audio frame and one LED frame together. Returns the LED count.
 LC_API int lc_render(double time_s, float dt_s, const float* left, const float* right, int num_bands,
                      float agc_ref_db, float brightness, unsigned char* out_rgb) {
-  lc_push_audio(dt_s, left, right, num_bands, agc_ref_db);
+  lc_push_audio(dt_s, left, right, nullptr, num_bands, agc_ref_db);
   return lc_render_frame(time_s, dt_s, brightness, out_rgb);
 }
 

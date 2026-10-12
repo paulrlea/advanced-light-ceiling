@@ -1338,8 +1338,9 @@ class Simulator(QtWidgets.QMainWindow):
         now = time.perf_counter()
         t = now - self.t0
         # Two clocks, as on the ceiling (lc::Show): every audio frame produced since the last tick...
-        for left, right, ref, audio_dt in self.source.new_frames(t):
-            self.engine.push_audio(audio_dt, left, right, ref)
+        # A source with a vocal estimate (PC audio) adds it as a fifth element.
+        for left, right, ref, audio_dt, *vocal in self.source.new_frames(t):
+            self.engine.push_audio(audio_dt, left, right, ref, vocal[0] if vocal else None)
             self.audio_frames += 1
         # ...then LED frames at the LED rate, independent of the audio and of this screen's rate.
         led_dt = 1.0 / self.led_fps

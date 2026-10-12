@@ -9,7 +9,8 @@
 //   3. band levels get fast-attack / slow-release smoothing in dB
 //   4. optional per-band normalization pulls each band's long-term level toward the band mean
 //   5. an AGC reference follows the loudest band so the display uses its full range
-// and each band is output as 0-255.
+// and each band is output as 0-255. A vocal estimate (measureVocal(): sustained, optionally
+// centre-panned sound below 8 kHz) goes through the same scale into the effects' AudioFrame.vocal.
 //
 // LEDs: two clocks, as in the simulator. Each band frame goes to lc::Show::pushAudio; an LED frame
 // is rendered and sent whenever the previous one has finished going out (OctoWS2811, 5 outputs of
@@ -146,7 +147,7 @@ double ledTimeS = 0;
 uint32_t lastLedUs = 0;
 uint32_t ledFrames = 0, ledFramesMark = 0, powerLimitedFrames = 0;
 elapsedMillis sinceLedRate;
-float ledRate = 0, renderMicrosAvg = 0, analyzerMicrosAvg = 0;
+float ledRate = 0, renderMicrosAvg = 0, analyzerMicrosAvg = 0, vocalMicrosAvg = 0;
 uint32_t renderMicrosMax = 0;
 
 const uint32_t RING = 4096;  // power of two, >= N + 2*HOP
@@ -185,6 +186,23 @@ bool calFromEeprom = false;
 float bandPower[2][NUM_BANDS];  // raw, this frame
 float levelDb[2][NUM_BANDS];    // gated + smoothed
 uint8_t bandOut[2][NUM_BANDS];
+
+// Vocal estimate (sim/dsp.py vocal_power / process_vocal; keep the two in step): the part of the
+// mix below 8 kHz that is sustained (a note) rather than a hit, optionally only where centre-panned.
+const float VOCAL_MAX_HZ = 8000.0f;
+const uint8_t VOCAL_TIME_FRAMES = 5;   // sustained = median of this many frames (odd)
+const uint8_t VOCAL_FREQ_BINS = 17;    // a hit = median of this many neighbouring bins (odd)
+const float CENTRE_SHARPNESS = 0.0f;   // how strictly L and R must match; 0 = no centre test (off:
+                                       // it lost vocal on the DJ library, calibration/results/vocals.md)
+const uint16_t VOCAL_MAX_BINS = 384;
+float cplxL[2 * N];                    // the left channel's spectrum, kept for the centre test
+float vocalHistory[VOCAL_TIME_FRAMES][VOCAL_MAX_BINS];
+float vocalCentre[VOCAL_MAX_BINS];
+uint8_t vocalPos = 0;
+uint16_t vocalBins = 0;
+float vocalPower[NUM_BANDS];
+float vocalLevelDb[NUM_BANDS];
+uint8_t vocalOut[NUM_BANDS];
 float refDb = REF_MIN_DB;
 
 // Per-frame cost, reported by 'i'
@@ -279,9 +297,9 @@ void printInfo() {
   Serial.printf("# conversion %.1f us (period %.1f us)  overruns=%lu  noise floor: %s\n",
                 convMicros, 1e6f / FS, (unsigned long)overruns,
                 calFromEeprom ? "calibrated" : "default (send 'c' during silence)");
-  Serial.printf("# per frame: processing avg %.0f us max %lu us | serial write avg %.0f us max %lu us | dropped %lu | budget %.0f us | effects analyzer avg %.0f us\n",
+  Serial.printf("# per frame: processing avg %.0f us max %lu us | serial write avg %.0f us max %lu us | dropped %lu | budget %.0f us | effects analyzer avg %.0f us | vocal estimate avg %.0f us (%u bins)\n",
                 procMicrosAvg, (unsigned long)procMicrosMax, txMicrosAvg, (unsigned long)txMicrosMax,
-                (unsigned long)framesDropped, 1e6f * HOP / FS, analyzerMicrosAvg);
+                (unsigned long)framesDropped, 1e6f * HOP / FS, analyzerMicrosAvg, vocalMicrosAvg, vocalBins);
   Serial.printf("# leds: %d on %u outputs (pins", NUM_LEDS, LED_OUTPUTS);
   for (uint8_t pin : LED_PINS) Serial.printf(" %u", pin);
   Serial.printf("), %.0f frames/s, render avg %.0f us max %lu us, power-limited frames %lu, boot dark %.2f s\n",
@@ -308,20 +326,91 @@ void snapshot(uint32_t end) {
   }
 }
 
-void measureBands(const uint16_t *x, float *out) {
+// FFT of one channel into `spec` (kept for the vocal estimate), then its band powers into `out`.
+void measureBands(const uint16_t *x, float *out, float *spec) {
   uint32_t sum = 0;
   for (uint32_t i = 0; i < N; i++) sum += x[i];
   float mean = (float)sum / N;
   for (uint32_t i = 0; i < N; i++) {
-    cplx[2 * i] = (x[i] - mean) * window[i];
-    cplx[2 * i + 1] = 0;
+    spec[2 * i] = (x[i] - mean) * window[i];
+    spec[2 * i + 1] = 0;
   }
-  arm_cfft_f32(&arm_cfft_sR_f32_len2048, cplx, 0, 1);
-  arm_cmplx_mag_squared_f32(cplx, binPower, BINS);
+  arm_cfft_f32(&arm_cfft_sR_f32_len2048, spec, 0, 1);
+  arm_cmplx_mag_squared_f32(spec, binPower, BINS);
   for (uint8_t b = 0; b < NUM_BANDS; b++) {
     float p = 0;
     for (uint16_t k = bandEdge[b]; k < bandEdge[b + 1]; k++) p += binPower[k];
     out[b] = p * POWER_SCALE;
+  }
+}
+
+// Median of n values (n odd), sorting them in place.
+float medianOf(float *v, uint8_t n) {
+  for (uint8_t i = 1; i < n; i++) {
+    float x = v[i];
+    int j = i - 1;
+    while (j >= 0 && v[j] > x) {
+      v[j + 1] = v[j];
+      j--;
+    }
+    v[j + 1] = x;
+  }
+  return v[n / 2];
+}
+
+// The vocal estimate's band powers, from both channels' spectra (cplxL, cplx). Per bin below
+// VOCAL_MAX_HZ:
+//   1. centre: 2 Re(L R*) / (|L|^2 + |R|^2) is 1 where L and R match in level and phase, 0 for one
+//      side only or out of phase; the bin's power is weighted by it ^ CENTRE_SHARPNESS.
+//   2. sustained vs hits: the median of the bin over the last VOCAL_TIME_FRAMES frames (h) against
+//      the median of VOCAL_FREQ_BINS neighbouring bins this frame (p); the bin keeps h / (h + p).
+void measureVocal() {
+  for (uint16_t k = 0; k < vocalBins; k++) {
+    float lr = cplxL[2 * k], li = cplxL[2 * k + 1], rr = cplx[2 * k], ri = cplx[2 * k + 1];
+    float pSum = lr * lr + li * li + rr * rr + ri * ri;
+    float score = 1.0f;
+    if (CENTRE_SHARPNESS > 0) {
+      score = pSum > 0 ? 2.0f * (lr * rr + li * ri) / pSum : 0.0f;
+      score = score > 0 ? powf(score, CENTRE_SHARPNESS) : 0.0f;
+    }
+    vocalCentre[k] = score * 0.5f * pSum;
+    vocalHistory[vocalPos][k] = vocalCentre[k];
+  }
+  vocalPos = (vocalPos + 1) % VOCAL_TIME_FRAMES;
+
+  for (uint8_t b = 0; b < NUM_BANDS; b++) vocalPower[b] = 0;
+  const int half = VOCAL_FREQ_BINS / 2;
+  uint8_t band = 0;
+  for (uint16_t k = 0; k < vocalBins; k++) {
+    float t[VOCAL_TIME_FRAMES];
+    for (uint8_t i = 0; i < VOCAL_TIME_FRAMES; i++) t[i] = vocalHistory[i][k];
+    float h = medianOf(t, VOCAL_TIME_FRAMES);
+    float f[VOCAL_FREQ_BINS];
+    for (int j = -half; j <= half; j++) f[j + half] = vocalCentre[constrain((int)k + j, 0, (int)vocalBins - 1)];
+    float p = medianOf(f, VOCAL_FREQ_BINS);
+    float total = h + p;
+    float v = total > 0 ? h / total * vocalCentre[k] : 0.0f;
+    while (band < NUM_BANDS && k >= bandEdge[band + 1]) band++;
+    if (band < NUM_BANDS && k >= bandEdge[band]) vocalPower[band] += v;
+  }
+  for (uint8_t b = 0; b < NUM_BANDS; b++) vocalPower[b] *= POWER_SCALE;
+}
+
+// The vocal bands through the mix's gate, normalization offsets, smoothing and display scale
+// (after processFrame), so a vocal level never reads above the mix it came from.
+void processVocal() {
+  float floorDb = refDb + HEADROOM_DB - params.rangeDb - BELOW_DISPLAY_DB;
+  float bottom = refDb + HEADROOM_DB - params.rangeDb;
+  for (uint8_t b = 0; b < NUM_BANDS; b++) {
+    float gated = max(vocalPower[b] - GATE * 0.5f * (cal.floorP[0][b] + cal.floorP[1][b]), 0.0f);
+    float db = gated > 0 ? 10.0f * log10(gated) + normOffsetDb[b] : floorDb;
+    if (db < floorDb) db = floorDb;
+    float &lv = vocalLevelDb[b];
+    if (lv < floorDb) lv = floorDb;
+    lv += (db - lv) * (db > lv ? attackA : releaseA);
+    float v = constrain((lv - bottom) / params.rangeDb, 0.0f, 1.0f);
+    if (params.gamma != 1.0f) v = pow(v, params.gamma);
+    vocalOut[b] = (uint8_t)(v * 255.0f + 0.5f);
   }
 }
 
@@ -816,6 +905,8 @@ void setup() {
   applyParams();
   for (int c = 0; c < 2; c++)
     for (uint8_t b = 0; b < NUM_BANDS; b++) levelDb[c][b] = REF_MIN_DB - 80.0f;
+  for (uint8_t b = 0; b < NUM_BANDS; b++) vocalLevelDb[b] = REF_MIN_DB - 80.0f;
+  vocalBins = min(min((uint16_t)lround(VOCAL_MAX_HZ * N / FS), VOCAL_MAX_BINS), BINS);
 
   // The ADC library doesn't disable the pad keeper the way analogRead() does;
   // left on, it drags the ~115k bias network toward 0 V.
@@ -858,14 +949,22 @@ void runAudioFrame() {
 
   elapsedMicros proc;
   snapshot(frameEnd);
-  measureBands(frameL, bandPower[0]);
-  measureBands(frameR, bandPower[1]);
+  measureBands(frameL, bandPower[0], cplxL);
+  measureBands(frameR, bandPower[1], cplx);
+  elapsedMicros vocal;
+  measureVocal();
+  uint32_t vocalUs = vocal;
   if (calCount) updateCalibration();
   processFrame();
+  vocal = 0;
+  processVocal();
+  vocalUs += vocal;
+  vocalMicrosAvg += (vocalUs - vocalMicrosAvg) * 0.02f;
   audioFrame.numBands = NUM_BANDS;
   for (uint8_t b = 0; b < NUM_BANDS; b++) {
     audioFrame.left[b] = bandOut[0][b] / 255.0f;
     audioFrame.right[b] = bandOut[1][b] / 255.0f;
+    audioFrame.vocal[b] = vocalOut[b] / 255.0f;
   }
   audioFrame.agcRefDb = refDb;
   elapsedMicros analyzer;

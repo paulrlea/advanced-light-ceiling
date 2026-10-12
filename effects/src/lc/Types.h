@@ -43,6 +43,10 @@ struct AudioFrame {
   uint8_t numBands = 0;
   float left[kMaxBands] = {};
   float right[kMaxBands] = {};
+  // The vocal estimate (measureVocal() in Visualizer.ino, sim/dsp.py): the sustained part of the
+  // mix below 8 kHz, on the same 0-1 scale as left/right. All 0 when the source has none
+  // (synthetic music, recordings, the Teensy's band stream).
+  float vocal[kMaxBands] = {};
   float agcRefDb = -40.0f;
 };
 

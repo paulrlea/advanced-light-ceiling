@@ -2,7 +2,8 @@
 
 Audio runs on its own clock, like on the ceiling. `new_frames(t)` returns every analysis frame
 produced since the previous call, as (left, right, agc_ref_db, dt_s) with 32 float32 bands in
-0-1 (the values the Visualizer sketch sends in its BND1 frames); the simulator pushes each one
+0-1 (the values the Visualizer sketch sends in its BND1 frames), plus a fifth element, the 32 vocal
+bands, from sources that compute them (PC audio, through dsp.py); the simulator pushes each one
 into lc::Show and renders LED frames at their own rate. `frame(t)` on the time-based sources
 returns the frame at time t, for tools that render lock-step.
 """
@@ -167,35 +168,127 @@ class TeensySource(_QueuedSource):
             pass
 
 
+class _DefaultOutput:
+    """The Windows default playback device's endpoint ID, read through Core Audio with ctypes COM
+    (no extra dependency). It changes when the user switches output, e.g. to Bluetooth headphones.
+    Use from one thread: COM is initialised for the thread that creates it."""
+
+    def __init__(self):
+        import ctypes
+        import uuid
+
+        self._ctypes = ctypes
+        ole32 = ctypes.windll.ole32
+        ole32.CoInitializeEx(None, 0)  # MTA; an already-initialised thread is fine either way
+        self._free = ole32.CoTaskMemFree
+
+        def guid(text):
+            return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+        self._enumerator = ctypes.c_void_p()
+        create = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint,
+                                    ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(("CoCreateInstance", ole32))
+        create(guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), None, 0x17,  # MMDeviceEnumerator, CLSCTX_ALL
+               guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), ctypes.byref(self._enumerator))  # IMMDeviceEnumerator
+
+    def _method(self, obj, slot, *argtypes):
+        ctypes = self._ctypes
+        vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        return ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, *argtypes)(vtable[slot])
+
+    def id(self):
+        """The endpoint ID, or None when there is no playback device."""
+        ctypes = self._ctypes
+        device = ctypes.c_void_p()
+        try:  # IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender, eConsole)
+            self._method(self._enumerator, 4, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+                self._enumerator, 0, 0, ctypes.byref(device))
+        except OSError:
+            return None
+        try:
+            text = ctypes.c_wchar_p()
+            self._method(device, 5, ctypes.POINTER(ctypes.c_wchar_p))(device, ctypes.byref(text))  # IMMDevice::GetId
+            value = text.value
+            self._free(text)
+            return value
+        finally:
+            ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(
+                ctypes.cast(device, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0][2])(device)  # Release
+
+
 class PcAudioSource(_QueuedSource):
     """The PC's own audio output (WASAPI loopback of the default output device), run through
-    dsp.BandProcessor: a reference for what the Teensy should see, not ground truth."""
+    dsp.BandProcessor: a reference for what the Teensy should see, not ground truth.
+
+    It follows the default device: switching output in Windows (speakers, wired or Bluetooth
+    headphones) reopens the loopback on the new device within about a second."""
+
+    WATCH_S = 1.0
 
     def __init__(self):
         import pyaudiowpatch as pyaudio  # imported here so the simulator runs without it
-        from dsp import BandProcessor
 
         self._pyaudio = pyaudio
-        self._pa = pyaudio.PyAudio()
+        self._pa = None
+        self._stream = None
+        self.processor = None
+        self.channels = 2
+        self._lock = threading.Lock()
+        self._switch = threading.Lock()  # one _open/close at a time (watcher vs. GUI thread)
+        self._stop = threading.Event()
+        self._init_queue()
+        self._open()  # raises if there is no loopback device at all
+        threading.Thread(target=self._watch, name="pc-audio-watch", daemon=True).start()
+
+    def _open(self):
+        """(Re)opens PortAudio, which only lists devices when it starts, on the current default output.
+        Returns False when the source was closed meanwhile."""
+        with self._switch:
+            if self._stop.is_set():
+                return False
+            self._reopen()
+            return True
+
+    def _reopen(self):
+        from dsp import BandProcessor
+
+        self._close_stream()
+        self._pa = self._pyaudio.PyAudio()
         try:
             device = self._find_loopback()
-            self.device_name = device["name"]
             rate = int(device["defaultSampleRate"])
-            self.channels = int(device["maxInputChannels"])
-            self.processor = BandProcessor(rate)
-            self.name = f"PC audio: {self.device_name}"
-            self._lock = threading.Lock()
-            self._buffer = np.zeros((2, self.processor.n), np.float32)
-            self._pending = np.zeros((2, 0), np.float32)
-            self._latest = (np.zeros(NUM_BANDS, np.float32), np.zeros(NUM_BANDS, np.float32), -40.0)
-            self._init_queue()
-            self._last_audio = time.perf_counter()
-            self._stream = self._pa.open(format=pyaudio.paFloat32, channels=self.channels, rate=rate, input=True,
-                                         input_device_index=device["index"], frames_per_buffer=self.processor.hop,
-                                         stream_callback=self._callback)
+            with self._lock:
+                old = self.processor
+                if old is None or old.fs != rate:
+                    self.processor = BandProcessor(rate)
+                    if old is not None:  # keep any tuning made on the previous device
+                        for name, value in old.params.items():
+                            self.processor.set_param(name, value)
+                self.channels = int(device["maxInputChannels"])
+                self.device_name = device["name"].replace(" [Loopback]", "")
+                self.name = f"PC audio: {self.device_name}"
+                self._buffer = np.zeros((2, self.processor.n), np.float32)
+                self._pending = np.zeros((2, 0), np.float32)
+                self._latest = (np.zeros(NUM_BANDS, np.float32), np.zeros(NUM_BANDS, np.float32), -40.0)
+                self._last_audio = time.perf_counter()
+            self._stream = self._pa.open(format=self._pyaudio.paFloat32, channels=self.channels, rate=rate,
+                                         input=True, input_device_index=device["index"],
+                                         frames_per_buffer=self.processor.hop, stream_callback=self._callback)
         except Exception:
-            self._pa.terminate()
+            self._close_stream()
             raise
+
+    def _close_stream(self):
+        # Not under self._lock: closing waits for a running callback, which takes that lock.
+        stream, self._stream = self._stream, None
+        try:
+            if stream is not None:
+                stream.stop_stream()
+                stream.close()
+        finally:
+            if self._pa is not None:
+                self._pa.terminate()
+                self._pa = None
 
     def _find_loopback(self):
         pa = self._pa
@@ -207,6 +300,26 @@ class PcAudioSource(_QueuedSource):
             if speakers["name"] in device["name"]:
                 return device
         raise RuntimeError(f"no loopback capture device for '{speakers['name']}'")
+
+    def _watch(self):
+        """Reopens the loopback when the default output changes or its stream dies (device unplugged)."""
+        try:
+            default = _DefaultOutput()
+            current = default.id()
+        except OSError as e:
+            print(f"PC audio: can't watch the default output device ({e}); it stays on {self.device_name}")
+            default = current = None
+        while not self._stop.wait(self.WATCH_S):
+            now = default.id() if default else current
+            stream = self._stream
+            if now == current and stream is not None and stream.is_active():
+                continue
+            current = now
+            try:
+                if self._open():
+                    print(f"PC audio: now capturing {self.device_name}")
+            except Exception as e:  # e.g. no output device for a moment; try again next tick
+                self.name = f"PC audio: no device ({e})"
 
     def _callback(self, in_data, frame_count, time_info, status):
         samples = np.frombuffer(in_data, np.float32).reshape(-1, self.channels)
@@ -224,10 +337,11 @@ class PcAudioSource(_QueuedSource):
             self._pending = self._pending[:, hop:]
             bands, ref = self.processor.process(self._buffer)
             self._latest = (bands[0].copy(), bands[1].copy(), float(ref))
-            self._queue.append((*self._latest, self.processor.dt))
+            self._queue.append((*self._latest, self.processor.dt, self.processor.vocal.copy()))
 
     def new_frames(self, t):
-        # WASAPI loopback delivers nothing while no app is playing; feed silence so bars decay.
+        # WASAPI loopback delivers nothing while no app is playing (or while the device is being
+        # switched); feed silence so bars decay.
         with self._lock:
             idle = time.perf_counter() - self._last_audio
             if idle > 3 * self.processor.dt:
@@ -237,11 +351,9 @@ class PcAudioSource(_QueuedSource):
             return super().new_frames(t)
 
     def close(self):
-        try:
-            self._stream.stop_stream()
-            self._stream.close()
-        finally:
-            self._pa.terminate()
+        self._stop.set()
+        with self._switch:
+            self._close_stream()
 
 
 class RecordingSource(_ClockedSource):

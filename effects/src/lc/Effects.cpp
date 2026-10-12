@@ -6,9 +6,12 @@
 #include "effects/BounceRoll.h"
 #include "effects/BuildDrop.h"
 #include "effects/Chase.h"
+#include "effects/DrumKit.h"
 #include "effects/Fire.h"
+#include "effects/FrequencyRings.h"
 #include "effects/KickRush.h"
 #include "effects/Lava.h"
+#include "effects/Lightning.h"
 #include "effects/Pulse.h"
 #include "effects/Rain.h"
 #include "effects/RainbowFlow.h"
@@ -17,6 +20,7 @@
 #include "effects/SpectrumBars.h"
 #include "effects/StereoCollide.h"
 #include "effects/Tunnel.h"
+#include "effects/Vortex.h"
 #include "effects/Waterfall.h"
 #include "effects/WiringTest.h"
 
@@ -42,6 +46,10 @@ BuildDrop buildDrop;
 KickRush kickRush;
 BounceRoll bounceRoll;
 WiringTest wiringTest;
+DrumKit drumKit;
+Lightning lightning;
+Vortex vortex;
+FrequencyRings frequencyRings;
 
 // Menu order in the simulator, effect numbers on the Teensy, and the control panel's bank A pads
 // (six per page). Grouped by energy, one page each; the wiring test goes last.
@@ -58,6 +66,8 @@ Effect* const kEffects[] = {
     &bassRipple, &chase, &tunnel, &buildDrop, &kickRush, &bounceRoll,
     // Page 4: diagnostics
     &wiringTest,
+    // Added 2026-10-06
+    &drumKit, &lightning, &vortex, &frequencyRings,
 };
 }  // namespace
 

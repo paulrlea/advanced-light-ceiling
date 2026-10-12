@@ -31,8 +31,13 @@ class BandNormalizer {
   // averageS: seconds of music the per-band averages cover.
   void apply(const AudioFrame& in, AudioFrame& out, float strength, float averageS, float dtS);
 
+  // The gain apply() used on `band` (1 = untouched). apply() clips its output at 1, which can
+  // make two loud bands tie; multiply the raw band by this instead to compare them unclipped.
+  float gain(uint8_t band, float strength) const;
+
  private:
   float average_[kMaxBands] = {};
+  float loudest_ = 0;
   uint8_t numBands_ = 0;
 };
 

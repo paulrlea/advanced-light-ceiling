@@ -344,7 +344,8 @@ build for the Teensy and for the simulator's DLL.
 - **Colour** (`lc/Palette.h`, `Show`): effects take colours from `ctx.palette` instead of choosing
   hues. 25 palettes: ten multi-colour (the MPK's black keys) and fifteen colour families (white
   keys). `Show` keeps the global palette, fades changes over 0.6 s, and applies a colour mode on
-  every effect change: **defaults** (effects with a signature palette, like Lava or Fire, use it),
+  every effect change: **defaults** (each effect starts in its signature palette, like Lava or Fire,
+  or Rainbow if it has none, so a key press only lasts until the next effect change),
   **hold**, **random** or **cycle** (next palette every `color_cycle_s`). A key press always
   recolours what is running.
 - **Manual trigger** (`Show::setTrigger`): pad B8 on the panel. Effects with a `triggerLabel()` get
@@ -384,7 +385,7 @@ order was set on 2026-09-16, before any firmware used the numbers; append new ef
 | 13 | Chase | Reverse | Bars chase across (or along) the strips at the `bpm`: sweep, bounce, centre-out or fill; kicks punch. Plays in silence |
 | 14 | Tunnel | Pulse | Rectangles or circles rush into the centre at the `bpm`; kicks shove them out. Plays in silence |
 | 15 | Build & drop | Drop | Hold to build (light closes in, glitter speeds up), release to drop (burst, then blocks and shockwaves on kicks). `auto_drop` also follows the bass dropping out and returning |
-| 16 | Kick rush | Rush | Dark until a hard kick sends a fast white bar down the length of every strip at once (`threshold` picks how hard; `tint` for palette colour) |
+| 16 | Kick rush | Rush | Dark until a kick sends a fast white bar down the length of every strip at once, brighter for harder kicks (`threshold` limits it to harder kicks; `tint` for palette colour) |
 | 17 | Bounce roll | Roll | Kicks shoot curved waves across the strips, alternating direction; a smoothed estimate of the bass note steers the colour and a dim glow column, so rolling basslines slide them |
 | | **Page 4: diagnostics** | | |
 | 18 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
@@ -723,6 +724,10 @@ that stream, so the window renders the same effect from the same bands and mirro
     - **Direction:** data enters **every strip at the bottom**, and each strip runs bottom → top.
       The 2nd strip of a pair is fed by a return wire from the top of the 1st strip, so this is
       **not serpentine**: use `serpentine = false`.
+    - **Series resistor on every data output (2026-10-06):** on temporary wiring with none, the
+      two leftmost strips (pin 28, the longest run) glitched, and touching the data wire cleared
+      it. A series resistor at the driving end fixed it. The PCB has 100 Ω (R14–R21); any
+      stand-in wiring needs one too, plus a GND wire run alongside the data.
     - **OctoWS2811 pin list:** `{26, 27, 25, 24, 28}` (right to left; this is what `LED_Test` uses).
       With it, LED index order runs strip by strip starting at the rightmost strip. Strip *n* of
       the grid is position 10 − *n*, and output *k* holds strips 2*k* and 2*k*+1, as `GridConfig`

@@ -68,7 +68,8 @@ class Show {
   // recolours what is running, signature effects included. The mode decides what happens on the
   // next effect change:
   enum ColorMode : uint8_t {
-    kColorDefaults = 0,  // effects with a signature palette use it; the rest use the global palette
+    kColorDefaults = 0,  // each effect starts in its signature palette, or kDefaultPalette if it has
+                         // none; a palette picked by hand lasts until the next effect change
     kColorHold,          // the global palette stays on every effect, signature ones included
     kColorRandom,        // each effect change picks a different multi-colour palette
     kColorCycle,         // the global palette steps to the next multi-colour one every cycle seconds

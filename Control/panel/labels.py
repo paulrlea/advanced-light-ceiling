@@ -157,6 +157,40 @@ LABELS = {
     "glide_s": "Glide",
     "alternate": "Alternate",
 
+    # Tunnel (turn), Spectrum bars (from one end)
+    "angle_deg": "Angle",
+    "from_end": "From end",
+
+    # Drum kit
+    "kick_width": "Kick width",
+    "snare_speed_cm_s": "Snare speed",
+    "hat_size_cm": "Hat size",
+    "hat_zone_cm": "Hat zone",
+    "kicks": "Kicks",
+    "snares": "Snares",
+    "hats": "Hats",
+
+    # Lightning
+    "cloud": "Clouds",
+    "rumble": "Rumble",
+    "branches": "Branches",
+    "calm_per_min": "Calm bolts",
+
+    # Vortex
+    "arms": "Arms",
+    "twist": "Twist",
+    "spin": "Spin",
+    "zoom": "Zoom",
+
+    # Frequency rings
+    "window_bands": "Window",
+    "trail_s": "Trail",
+    "invert": "Invert",
+    "oval": "Oval",
+    "low_hz": "Low",
+    "high_hz": "High",
+    "vocals": "Vocals",
+
     # Wiring test
     "speed_leds_s": "Speed",
     "tail_leds": "Tail length",
@@ -170,7 +204,10 @@ EFFECT_LABELS = {}
 UNIT_SUFFIXES = (
     ("_leds_s", "LEDs/s"),
     ("_cm_s", "cm/s"),
+    ("_per_min", "/min"),
     ("_per_s", "/s"),
+    ("_bands", "bands"),
+    ("_deg", "°"),
     ("_bpm", "BPM"),
     ("_leds", "LEDs"),
     ("_cm", "cm"),

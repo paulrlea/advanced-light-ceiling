@@ -112,7 +112,7 @@ class Engine:
         lib.lc_set_param.restype = f
         lib.lc_render.argtypes = [ctypes.c_double, f, p(f), p(f), i, f, f, p(ctypes.c_ubyte)]
         lib.lc_render.restype = i
-        lib.lc_push_audio.argtypes = [f, p(f), p(f), i, f]
+        lib.lc_push_audio.argtypes = [f, p(f), p(f), p(f), i, f]
         lib.lc_render_frame.argtypes = [ctypes.c_double, f, f, p(ctypes.c_ubyte)]
         lib.lc_render_frame.restype = i
         lib.lc_features.argtypes = [p(f), i]
@@ -206,11 +206,17 @@ class Engine:
     def set_param(self, index, value):
         return self._lib.lc_set_param(index, float(value))
 
-    def push_audio(self, dt_s, left, right, agc_ref_db):
-        """One audio analysis frame; dt_s is the time since the previous audio frame."""
+    def push_audio(self, dt_s, left, right, agc_ref_db, vocal=None):
+        """One audio analysis frame; dt_s is the time since the previous audio frame. vocal: the
+        32 vocal-estimate bands (dsp.BandProcessor.vocal), or None if the source has none."""
         left = np.ascontiguousarray(left, np.float32)
         right = np.ascontiguousarray(right, np.float32)
-        self._lib.lc_push_audio(dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), len(left), agc_ref_db)
+        vocal_ptr = None
+        if vocal is not None:
+            vocal = np.ascontiguousarray(vocal, np.float32)
+            vocal_ptr = _ptr(vocal, ctypes.c_float)
+        self._lib.lc_push_audio(dt_s, _ptr(left, ctypes.c_float), _ptr(right, ctypes.c_float), vocal_ptr, len(left),
+                                agc_ref_db)
 
     def render_frame(self, time_s, dt_s, brightness):
         """One LED frame from the latest audio. Returns (led_count, 3) uint8, reused by the next call."""

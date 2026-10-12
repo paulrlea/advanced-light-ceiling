@@ -3,9 +3,12 @@
 namespace lc {
 
 namespace {
-// A detected kick's bassRise is 0.10-0.21 on real hard dance (5th-95th percentile, median 0.12;
-// calibration/). The threshold adds to the analyzer's own 0.1.
-constexpr float kKickRise = 0.1f;
+// bassHit is the analyzer's kick detection; the threshold only asks for extra low-end rise on top.
+// A kick's bassRise is 0.09-0.28 on the DJ's library (10th-90th percentile, median 0.18), so 0 sends
+// a bar on (nearly) every kick. Brightness follows bassRise alone, the same whatever the threshold:
+// a 0.12 kick is 0.55, a 0.22 one full white, and soft kicks never go below kMinStrength.
+constexpr float kBrightRise = 0.12f;
+constexpr float kMinStrength = 0.35f;
 constexpr float kMinGapS = 0.1f;
 }  // namespace
 
@@ -50,10 +53,8 @@ void KickRush::render(const Layout& layout, const AudioFrame& audio, const Audio
   (void)audio;
   const Palette& pal = paletteOf(ctx);
 
-  if (features.bassHit && features.bassRise > kKickRise + p(kThreshold) && ctx.timeS - lastRush_ > kMinGapS) {
-    // Just over the threshold is still clearly visible; the hardest kicks are full white.
-    launch(ctx.timeS, 0.55f + 4.0f * (features.bassRise - kKickRise - p(kThreshold)));
-  }
+  if (features.bassHit && features.bassRise > p(kThreshold) && ctx.timeS - lastRush_ > kMinGapS)
+    launch(ctx.timeS, maxf(kMinStrength, 0.55f + 4.0f * (features.bassRise - kBrightRise)));
   if (ctx.triggerPressed) launch(ctx.timeS, 0.6f + 0.4f * ctx.triggerVelocity);
 
   for (size_t i = 0; i < layout.size(); i++) out[i] = Rgb{0, 0, 0};

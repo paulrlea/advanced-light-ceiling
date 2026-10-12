@@ -139,8 +139,8 @@ The 25 keys (C to C at octave 0, notes 48-72) choose the global palette, `set pa
   at octave 0 is still to be confirmed on the controller (`midi_listen.py`); `KEYS_BASE_NOTE` in
   `model.py` is the one number to change.
 - **What a key does to a signature effect** (Lava, Fire, Aurora, Rainbow flow): it recolours it
-  anyway. The colour mode (global page) decides the next effect change: defaults, hold, random
-  or cycle. See the README's Colour notes.
+  anyway. The colour mode (global page) decides the next effect change: defaults (back to the
+  effect's own palette, or Rainbow; the ceiling reports it), hold, random or cycle. See the README's Colour notes.
 - **The palette and mode knobs** on the global page are the keyboard-less fallback.
 
 ## Screen layout

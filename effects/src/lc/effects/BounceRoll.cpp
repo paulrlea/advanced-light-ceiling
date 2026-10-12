@@ -3,7 +3,10 @@
 namespace lc {
 
 namespace {
-constexpr float kKickRise = 0.1f;   // the analyzer's own bass-hit rise; the threshold adds to it
+// bassHit is the analyzer's kick detection; the threshold only asks for extra low-end rise on top
+// (0 = every kick). Wave strength follows bassRise alone: 0.6 at 0.1, never below kMinStrength.
+constexpr float kBrightRise = 0.1f;
+constexpr float kMinStrength = 0.35f;
 constexpr float kMinGapS = 0.1f;
 constexpr uint8_t kPitchBands = 5;  // bands 0-4: 43-129 Hz, where bass notes live
 constexpr float kLowGate = 0.15f;   // low-end level below this shows no glow and holds the pitch
@@ -94,8 +97,8 @@ void BounceRoll::render(const Layout& layout, const AudioFrame& audio, const Aud
   pitch_ += (pitchTarget_ - pitch_) * (1.0f - std::exp(-ctx.dtS / p(kGlideS)));
   lowLevel_ += (lowTarget_ - lowLevel_) * (1.0f - std::exp(-ctx.dtS / 0.08f));
 
-  if (features.bassHit && features.bassRise > kKickRise + p(kThreshold) && ctx.timeS - lastWave_ > kMinGapS)
-    launch(ctx.timeS, 0.6f + 3.0f * (features.bassRise - kKickRise - p(kThreshold)));
+  if (features.bassHit && features.bassRise > p(kThreshold) && ctx.timeS - lastWave_ > kMinGapS)
+    launch(ctx.timeS, maxf(kMinStrength, 0.6f + 3.0f * (features.bassRise - kBrightRise)));
   if (ctx.triggerPressed) launch(ctx.timeS, 0.6f + 0.4f * ctx.triggerVelocity);
 
   const float width = p(kWidth);
