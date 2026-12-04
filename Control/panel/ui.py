@@ -175,6 +175,7 @@ class StatusStrip(Section):
         super().__init__(model)
         self.link = link
         self.midi_status = midi_status
+        self.room_page = lambda: None
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -204,6 +205,15 @@ class StatusStrip(Section):
 
         seg_font = font(11, 700, 0.1)
         right = self.width() - s(16)
+        room_page = self.room_page()
+        if room_page:                           # the room page is up: say so where pages live
+            label = f"ROOM · {room_page.upper()}"
+            w = QtGui.QFontMetrics(seg_font).horizontalAdvance(label) + s(18)
+            rect = QtCore.QRectF(right - w, (h - s(20)) / 2, w, s(20))
+            fill(p, rect, "B_GREEN")
+            text(p, rect, label, "BG", font(11, 800, 0.1), QtCore.Qt.AlignmentFlag.AlignCenter)
+            fill(p, QtCore.QRectF(0, h - s(2), self.width(), s(2)), "RULE")
+            return
         for page in reversed(PAGES):
             label = page.upper()
             w = QtGui.QFontMetrics(seg_font).horizontalAdvance(label) + s(18)
@@ -245,6 +255,49 @@ KNOB_PAD = 12
 KNOB_RING = 44
 
 
+def paint_pad(p, rect, number, label, state, kind, down=False):
+    """One pad, shared by the ceiling and room pages. kind: empty, idle, selected, on,
+    reserved or armed."""
+    look = {
+        "empty":    ("BG", "RULE_IN", "EMPTY", "EMPTY", "EMPTY"),
+        "idle":     ("CELL", "TRACK", "DIM", "INK", "DIM"),
+        "selected": ("A_RED", "A_RED", None, "BG", None),
+        "on":       ("B_GREEN", "B_GREEN", None, "BG", None),
+        "reserved": ("RESERVED_FILL", "RESERVED", "RESERVED", "INK", "RESERVED"),
+        "armed":    ("CELL_HOT", "A_RED", "A_RED", "INK", "A_RED"),
+    }[kind]
+    bg, border, num_c, label_c, state_c = look
+    fill(p, rect, bg)
+    if num_c is None:                       # filled pads: numbers and state blend into the fill
+        num_c = blend(COLOR["BG"], COLOR[bg], 0.65)
+        state_c = blend(COLOR["BG"], COLOR[bg], 0.8)
+    pen = QtGui.QPen(COLOR[border], s(2) * (2 if down else 1))
+    pen.setJoinStyle(QtCore.Qt.PenJoinStyle.MiterJoin)
+    p.setPen(pen)
+    p.drawRect(rect.adjusted(s(1), s(1), -s(1), -s(1)))
+    inner = rect.adjusted(s(9), s(6), -s(9), -s(6))
+    text(p, QtCore.QRectF(inner.x(), inner.y(), inner.width(), s(13)), number,
+         num_c, font(10, 700, 0.1))
+    state_h = s(PAD_STATE_H)
+    if state:
+        text_fit(p, QtCore.QRectF(inner.x(), inner.bottom() - state_h, inner.width(), state_h),
+                 state, state_c, 11, 700, 0.08, floor=0.8)
+    # The label wraps onto a second line at the size every pad shares (_fit), bottom-aligned
+    # just above the state line so labels of one and two lines sit on the same baseline.
+    label = label or "—"
+    px = _fit["pad_label"]
+    area = QtCore.QRectF(inner.x(), inner.y() + s(PAD_NUMBER_H), inner.width(),
+                         inner.height() - s(PAD_NUMBER_H) - state_h)
+    if wrapped_height(label, px, 700, area.width()) is None:
+        text_fit(p, QtCore.QRectF(area.x(), area.bottom() - s(20), area.width(), s(20)),
+                 label, label_c, px, 700)       # one unbreakable word: shrink it instead
+        return
+    p.setFont(font(px, 700))
+    p.setPen(COLOR[label_c] if isinstance(label_c, str) else label_c)
+    p.drawText(area, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignBottom
+                         | QtCore.Qt.TextFlag.TextWordWrap), label)
+
+
 class PadGrid(Section):
     """Eight pads, hardware order: 5-8 on the top row, 1-4 below."""
 
@@ -266,45 +319,58 @@ class PadGrid(Section):
             self._pad(p, rect, slot, *self.labeller(self.bank, slot))
 
     def _pad(self, p, rect, slot, label, state, kind):
-        down = (self.bank, slot) in self.model.pads_down
-        look = {
-            "empty":    ("BG", "RULE_IN", "EMPTY", "EMPTY", "EMPTY"),
-            "idle":     ("CELL", "TRACK", "DIM", "INK", "DIM"),
-            "selected": ("A_RED", "A_RED", None, "BG", None),
-            "on":       ("B_GREEN", "B_GREEN", None, "BG", None),
-            "reserved": ("RESERVED_FILL", "RESERVED", "RESERVED", "INK", "RESERVED"),
-            "armed":    ("CELL_HOT", "A_RED", "A_RED", "INK", "A_RED"),
-        }[kind]
-        bg, border, num_c, label_c, state_c = look
-        fill(p, rect, bg)
-        if num_c is None:                       # filled pads: numbers and state blend into the fill
-            num_c = blend(COLOR["BG"], COLOR[bg], 0.65)
-            state_c = blend(COLOR["BG"], COLOR[bg], 0.8)
-        pen = QtGui.QPen(COLOR[border], s(2) * (2 if down else 1))
-        pen.setJoinStyle(QtCore.Qt.PenJoinStyle.MiterJoin)
-        p.setPen(pen)
-        p.drawRect(rect.adjusted(s(1), s(1), -s(1), -s(1)))
-        inner = rect.adjusted(s(9), s(6), -s(9), -s(6))
-        text(p, QtCore.QRectF(inner.x(), inner.y(), inner.width(), s(13)), str(slot + 1),
-             num_c, font(10, 700, 0.1))
-        state_h = s(PAD_STATE_H)
-        if state:
-            text_fit(p, QtCore.QRectF(inner.x(), inner.bottom() - state_h, inner.width(), state_h),
-                     state, state_c, 11, 700, 0.08, floor=0.8)
-        # The label wraps onto a second line at the size every pad shares (_fit), bottom-aligned
-        # just above the state line so labels of one and two lines sit on the same baseline.
-        label = label or "—"
-        px = _fit["pad_label"]
-        area = QtCore.QRectF(inner.x(), inner.y() + s(PAD_NUMBER_H), inner.width(),
-                             inner.height() - s(PAD_NUMBER_H) - state_h)
-        if wrapped_height(label, px, 700, area.width()) is None:
-            text_fit(p, QtCore.QRectF(area.x(), area.bottom() - s(20), area.width(), s(20)),
-                     label, label_c, px, 700)       # one unbreakable word: shrink it instead
-            return
-        p.setFont(font(px, 700))
-        p.setPen(COLOR[label_c] if isinstance(label_c, str) else label_c)
-        p.drawText(area, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignBottom
-                             | QtCore.Qt.TextFlag.TextWordWrap), label)
+        paint_pad(p, rect, str(slot + 1), label, state, kind, (self.bank, slot) in self.model.pads_down)
+
+
+def paint_knob(p, rect, tag, name, fraction, number, unit, desc, hot=False, reserved=False,
+               selected=False):
+    """One knob cell, shared by the ceiling and room pages: tag, name, ring, value, unit and
+    description. name None draws an unassigned cell."""
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    fill(p, rect, "STROBE_CELL" if reserved else ("CELL_HOT" if hot else "BG"))
+    fill(p, QtCore.QRectF(rect.right() - s(2), rect.y(), s(2), rect.height()), "RULE_IN")
+    fill(p, QtCore.QRectF(rect.x(), rect.bottom() - s(2), rect.width(), s(2)), "RULE_IN")
+    if selected:                            # keyboard fallback: the arrows drive this one
+        p.setPen(QtGui.QPen(COLOR["DIM"], s(2)))
+        p.drawRect(rect.adjusted(s(1), s(1), -s(3), -s(3)))
+    x0, y0 = rect.x(), rect.y()
+    pad = s(KNOB_PAD)
+    inner_w = rect.width() - 2 * pad - s(2)
+    tag_font = font(10, 700, 0.12)
+    tag_w = QtGui.QFontMetrics(tag_font).horizontalAdvance("K8") + s(8)
+    name_px, name_lines = _fit["knob_name"], _fit["knob_name_lines"]
+    name_lh = line_height(name_px, 600)
+    text(p, QtCore.QRectF(x0 + pad, y0 + pad, tag_w, name_lh), tag, "DIM", tag_font)
+    name_rect = QtCore.QRectF(x0 + pad + tag_w, y0 + pad, inner_w - tag_w, name_lh * name_lines)
+    p.setFont(font(name_px, 600))
+    p.setPen(COLOR["RESERVED" if reserved else "INK"] if name else COLOR["EMPTY"])
+    p.drawText(name_rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
+                              | QtCore.Qt.TextFlag.TextWordWrap), name or "—")
+
+    # Every cell reserves the same name height, so rings and values line up across the grid.
+    ring_colour = "RESERVED" if reserved else ("A_RED" if hot else "RING")
+    ring = QtCore.QRectF(x0 + pad, name_rect.bottom() + s(8), s(KNOB_RING), s(KNOB_RING))
+    p.setPen(QtGui.QPen(COLOR["TRACK"], s(4.5), c=QtCore.Qt.PenCapStyle.FlatCap))
+    p.drawArc(ring, 0, 360 * 16)
+    if name and fraction > 0:
+        p.setPen(QtGui.QPen(COLOR[ring_colour], s(4.5), c=QtCore.Qt.PenCapStyle.FlatCap))
+        p.drawArc(ring, 90 * 16, -int(360 * 16 * min(1.0, fraction)))
+
+    value_x = ring.right() + s(11)
+    value_rect = QtCore.QRectF(value_x, ring.y(), rect.right() - value_x - pad, s(32))
+    if not name:
+        text(p, value_rect, "—", "EMPTY", font(28, 800))
+        return
+    text_fit(p, value_rect, number, "A_RED" if hot else "INK", 28, 800, floor=0.5)
+    if unit:
+        text(p, QtCore.QRectF(value_x, ring.y() + s(30), value_rect.width(), s(13)),
+             unit, "RESERVED" if reserved else "DIM", font(10.5, 600, 0.1))
+    desc_rect = QtCore.QRectF(x0 + pad, ring.bottom() + s(10), inner_w,
+                              rect.bottom() - ring.bottom() - s(12))
+    p.setFont(font(_fit["knob_desc"], 400))
+    p.setPen(COLOR["DESC"])
+    p.drawText(desc_rect, int(QtCore.Qt.AlignmentFlag.AlignTop |
+                              QtCore.Qt.TextFlag.TextWordWrap), desc or "")
 
 
 class KnobCell(Section):
@@ -317,61 +383,17 @@ class KnobCell(Section):
     def paintEvent(self, _):
         m = self.model
         p = QtGui.QPainter(self)
-        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         settings = m.page_settings()
         setting = settings[self.index] if self.index < len(settings) else None
         reserved = setting is not None and setting.name == model_mod.RESERVED_KNOB
-        hot = (m.last_knob and m.last_knob[0] == self.index
-               and time.monotonic() - m.last_knob[1] < HIGHLIGHT_S)
-        fill(p, self.rect(), "STROBE_CELL" if reserved else ("CELL_HOT" if hot else "BG"))
-        fill(p, QtCore.QRectF(self.width() - s(2), 0, s(2), self.height()), "RULE_IN")
-        fill(p, QtCore.QRectF(0, self.height() - s(2), self.width(), s(2)), "RULE_IN")
-        if m.selected_knob == self.index:       # keyboard fallback: the arrows drive this one
-            p.setPen(QtGui.QPen(COLOR["DIM"], s(2)))
-            p.drawRect(self.rect().adjusted(int(s(1)), int(s(1)), int(-s(3)), int(-s(3))))
-
-        pad = s(KNOB_PAD)
-        inner_w = self.width() - 2 * pad - s(2)
-        tag_font = font(10, 700, 0.12)
-        tag = f"K{self.index + 1}"
-        tag_w = QtGui.QFontMetrics(tag_font).horizontalAdvance("K8") + s(8)
-        name_px, name_lines = _fit["knob_name"], _fit["knob_name_lines"]
-        name_lh = line_height(name_px, 600)
-        text(p, QtCore.QRectF(pad, pad, tag_w, name_lh), tag, "DIM", tag_font)
-        name_colour = "RESERVED" if reserved else "INK"
-        name_rect = QtCore.QRectF(pad + tag_w, pad, inner_w - tag_w, name_lh * name_lines)
-        p.setFont(font(name_px, 600))
-        p.setPen(COLOR[name_colour] if setting else COLOR["EMPTY"])
-        p.drawText(name_rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
-                                  | QtCore.Qt.TextFlag.TextWordWrap),
-                   setting.label if setting else "—")
-
-        # Every cell reserves the same name height, so rings and values line up across the grid.
-        ring_colour = "RESERVED" if reserved else ("A_RED" if hot else "RING")
-        ring = QtCore.QRectF(pad, name_rect.bottom() + s(8), s(KNOB_RING), s(KNOB_RING))
-        p.setPen(QtGui.QPen(COLOR["TRACK"], s(4.5), c=QtCore.Qt.PenCapStyle.FlatCap))
-        p.drawArc(ring, 0, 360 * 16)
-        if setting is not None and setting.fraction() > 0:
-            p.setPen(QtGui.QPen(COLOR[ring_colour], s(4.5), c=QtCore.Qt.PenCapStyle.FlatCap))
-            p.drawArc(ring, 90 * 16, -int(360 * 16 * setting.fraction()))
-
-        value_x = ring.right() + s(11)
-        value_rect = QtCore.QRectF(value_x, ring.y(), self.width() - value_x - pad, s(32))
-        if setting is None:
-            text(p, value_rect, "—", "EMPTY", font(28, 800))
-            return
-        number, unit = self._split(setting)
-        text_fit(p, value_rect, number, "A_RED" if hot else "INK", 28, 800, floor=0.7)
-        if unit:
-            text(p, QtCore.QRectF(value_x, ring.y() + s(30), value_rect.width(), s(13)),
-                 unit, "RESERVED" if reserved else "DIM", font(10.5, 600, 0.1))
-
-        desc_rect = QtCore.QRectF(pad, ring.bottom() + s(10), inner_w,
-                                  self.height() - ring.bottom() - s(12))
-        p.setFont(font(_fit["knob_desc"], 400))
-        p.setPen(COLOR["DESC"])
-        p.drawText(desc_rect, int(QtCore.Qt.AlignmentFlag.AlignTop |
-                                  QtCore.Qt.TextFlag.TextWordWrap), self.describe(setting))
+        hot = bool(m.last_knob and m.last_knob[0] == self.index
+                   and time.monotonic() - m.last_knob[1] < HIGHLIGHT_S)
+        number, unit = self._split(setting) if setting else ("", "")
+        paint_knob(p, QtCore.QRectF(self.rect()), f"K{self.index + 1}",
+                   setting.label if setting else None,
+                   setting.fraction() if setting else 0, number, unit,
+                   self.describe(setting) if setting else "", hot, reserved,
+                   m.selected_knob == self.index)
 
     @staticmethod
     def describe(setting):
@@ -389,19 +411,145 @@ class KnobCell(Section):
         return f"{setting.value:.2f}", setting.display_unit
 
 
-class ReservedBlock(Section):
-    """Left column's spare space: deliberately empty until it has a job."""
+class LiveBlock(Section):
+    """The default page's live readout: tempo from the kicks, a kick lamp and count, bass level,
+    the ceiling's colour and brightness, and the room lighting at a glance. Everything a
+    performer checks between songs without paging anywhere."""
+
+    STATE = {"ok": "B_GREEN", "warn": "RESERVED", "bad": "BAD", "dim": "DIM"}
+
+    def __init__(self, model, live, room=lambda: None):
+        super().__init__(model)
+        self.live = live
+        self.room = room
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
         self.ground(p)
-        rect = QtCore.QRectF(s(16), s(4), self.width() - s(32), self.height() - s(12))
-        p.setPen(QtGui.QPen(COLOR["RULE_IN"], s(2)))
-        p.drawRect(rect)
-        text(p, QtCore.QRectF(rect.x() + s(14), rect.bottom() - s(34), rect.width(), s(14)),
-             f"RESERVED — {int(rect.width())} × {int(rect.height())}", "DESC", font(10.5, 400, 0.06))
-        text(p, QtCore.QRectF(rect.x() + s(14), rect.bottom() - s(20), rect.width(), s(14)),
-             "ceiling map, artwork or a second meter", "DESC", font(10.5, 400, 0.06))
+        live = self.live
+        fresh = live is not None and live.fresh()
+        x0, w = s(16), self.width() - s(32)
+        y = s(4)
+        # Caption row, matching the bank captions above it.
+        cap = font(12.5, 800, 0.16)
+        cw = QtGui.QFontMetrics(cap).horizontalAdvance("LIVE") + s(10)
+        text(p, QtCore.QRectF(x0, y, cw, s(20)), "LIVE", "INK", cap)
+        status = "CEILING CUES LIVE" if fresh else "WAITING FOR CEILING CUES"
+        fill(p, QtCore.QRectF(x0 + cw, y + s(6), s(8), s(8)), "B_GREEN" if fresh else "RESERVED")
+        text(p, QtCore.QRectF(x0 + cw + s(14), y, w - cw, s(20)), status, "DIM", font(11, 600, 0.12))
+        y += s(22)
+        fill(p, QtCore.QRectF(x0, y, w, s(2)), "INK")
+        y += s(8)
+
+        # Three tiles: tempo, kicks, bass.
+        room_h = s(62)
+        colour_h = s(34)
+        tile_h = max(s(60), self.height() - y - colour_h - room_h - s(20))
+        gap = s(5)
+        tw = (w - 2 * gap) / 3
+        bpm = live.bpm() if fresh else None
+        flash = live.kick_flash() if fresh else 0.0
+        bass = live.bass if fresh else 0.0
+        tiles = [("TEMPO", f"{bpm:.0f}" if bpm else "—", "BPM · FROM KICKS"),
+                 ("KICKS", f"{live.kicks:,}" if live is not None else "—", "LAMP FLASHES ON EACH"),
+                 ("BASS", f"{bass * 100:.0f}", "% · KICK ENERGY")]
+        for i, (title, value, note) in enumerate(tiles):
+            r = QtCore.QRectF(x0 + i * (tw + gap), y, tw, tile_h)
+            bg = blend(COLOR["A_RED"], COLOR["CELL"], flash) if i == 1 else COLOR["CELL"]
+            fill(p, r, bg)
+            ink = "BG" if i == 1 and flash > 0.5 else "INK"
+            sub = "BG" if i == 1 and flash > 0.5 else "DIM"
+            text(p, QtCore.QRectF(r.x() + s(10), r.y() + s(6), r.width() - s(20), s(14)), title, sub,
+                 font(10, 700, 0.12))
+            text_fit(p, QtCore.QRectF(r.x() + s(10), r.y() + s(20), r.width() - s(20), r.height() - s(40)),
+                     value, ink, min(44, 18 + tile_h / s(1) * 0.22), 800, floor=0.5)
+            text(p, QtCore.QRectF(r.x() + s(10), r.bottom() - s(18), r.width() - s(20), s(14)), note, sub,
+                 font(9.5, 600, 0.06))
+            if i == 2:                          # meter up the right edge of the bass tile
+                meter = QtCore.QRectF(r.right() - s(10), r.y() + s(8), s(4), r.height() - s(16))
+                fill(p, meter, "TRACK")
+                lit = QtCore.QRectF(meter)
+                lit.setTop(meter.bottom() - meter.height() * bass)
+                fill(p, lit, "B_GREEN")
+        y += tile_h + s(8)
+
+        # The ceiling's colour and brightness.
+        rgb = live.rgb if fresh else (0, 0, 0)
+        level = live.brightness if fresh else self._brightness()
+        swatch = QtGui.QColor.fromRgbF(*rgb)
+        r = QtCore.QRectF(x0, y, s(64), colour_h)
+        fill(p, r, swatch if fresh and max(rgb) > 0.02 else COLOR["DISPLAY_OFF"])
+        label = (f"CEILING · {self.model.effect.name.upper()} · BRIGHTNESS {level * 100:.0f}%")
+        text_fit(p, QtCore.QRectF(r.right() + s(10), y, w - r.width() - s(10), s(18)), label, "INK",
+                 11.5, 700, 0.06, floor=0.75)
+        bar = QtCore.QRectF(r.right() + s(10), y + s(22), w - r.width() - s(10), s(6))
+        fill(p, bar, "TRACK")
+        done = QtCore.QRectF(bar)
+        done.setWidth(bar.width() * max(0.0, min(1.0, level)))
+        fill(p, done, "RING")
+        y += colour_h + s(10)
+
+        # The room lighting.
+        fill(p, QtCore.QRectF(x0, y, w, s(2)), "RULE_IN")
+        y += s(6)
+        summary = self.room()
+        cap = font(10, 700, 0.12)
+        text(p, QtCore.QRectF(x0, y, s(60), s(16)), "ROOM", "B_GREEN", cap)
+        if summary is None:
+            text(p, QtCore.QRectF(x0 + s(60), y, w - s(60), s(16)),
+                 "DMX OFF · START THE PANEL WITH --DMX TO DRIVE THE ROOM", "DIM", font(10.5, 600, 0.06))
+            return
+        x = x0 + s(60)
+        f = font(10.5, 700, 0.04)
+        line_y = y
+        for item, state in summary["health"]:
+            label = item.upper()
+            iw = QtGui.QFontMetrics(f).horizontalAdvance(label) + s(26)
+            if x + iw > x0 + w:
+                x, line_y = x0 + s(60), line_y + s(18)
+            fill(p, QtCore.QRectF(x, line_y + s(4), s(8), s(8)), self.STATE[state])
+            text(p, QtCore.QRectF(x + s(13), line_y, iw - s(13), s(16)), label, "INK", f)
+            x += iw
+        line_y += s(20)
+        r, g, b = summary["color"]
+        colour = "FOLLOWS CEILING" if summary["follow"] else f"FIXED RGB {r*100:.0f}/{g*100:.0f}/{b*100:.0f}"
+        text(p, QtCore.QRectF(x0 + s(60), line_y, w - s(60), s(16)),
+             f"LEVEL {summary['master']*100:.0f}% · {colour} · MOVE {summary['movement'].upper()}",
+             "DIM", font(10.5, 600, 0.04))
+
+    def _brightness(self):
+        setting = self.model.setting("brightness", "global")
+        return setting.value if setting is not None else 0.0
+
+
+class ModeBar(Section):
+    """Bottom bar: which surface the MPK drives, and how to switch. Painted like the joystick row."""
+
+    def __init__(self, model, room_shown):
+        super().__init__(model)
+        self.room_shown = room_shown
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        self.ground(p)
+        fill(p, QtCore.QRectF(0, 0, self.width(), s(2)), "RULE")
+        room = self.room_shown()
+        half = self.width() / 2
+        for i, (label, active, colour) in enumerate((("CEILING", not room, "A_RED"),
+                                                      ("ROOM LIGHTING", room, "B_GREEN"))):
+            rect = QtCore.QRectF(i * half, s(2), half, self.height() - s(2))
+            if active:
+                fill(p, QtCore.QRectF(rect.x(), rect.y(), rect.width(), s(3)), colour)
+            text(p, rect, label, colour if active else "DIM", font(11.5, 800 if active else 600, 0.12),
+                 QtCore.Qt.AlignmentFlag.AlignCenter)
+        text(p, QtCore.QRectF(s(16), s(2), half, self.height() - s(2)), "B7+B8 OR F8", "DESC",
+             font(10, 600, 0.1))
+
+    def mousePressEvent(self, event):
+        if self.on_click is not None:
+            self.on_click()
+
+    on_click = None
 
 
 class PreviewPane(Section):
@@ -625,7 +773,14 @@ class PanelWindow(QtWidgets.QWidget):
         self.caption_b = BankCaption(model, "B", "BANK B", "TOGGLES · PRESETS · PAGE · TRIGGER")
         self.bank_a = PadGrid(model, "A", self._pad_label)
         self.bank_b = PadGrid(model, "B", self._pad_label)
-        self.reserved = ReservedBlock(model)
+        import live as live_mod
+        self.live = live_mod.LiveState()
+        if hasattr(link, "outbox"):
+            link.on_live = self.live.feed       # the link polls cues while this is set
+        self.room_summary = lambda: None        # main.py points this at the room page
+        self.room_shown = lambda: False
+        self.reserved = LiveBlock(model, self.live, lambda: self.room_summary())
+        self._live_version = -1
         self.knobs = [KnobCell(model, i) for i in range(8)]
         self.preview = PreviewPane(model)
         self.keys = KeyStrip(model)
@@ -693,6 +848,9 @@ class PanelWindow(QtWidgets.QWidget):
         self._tick = QtCore.QTimer(self)
         self._tick.timeout.connect(self._refresh)
         self._tick.start(250)
+        self._live_tick = QtCore.QTimer(self)
+        self._live_tick.timeout.connect(self._refresh_live)
+        self._live_tick.start(int(1000 / REPAINT_HZ))
 
     # -- geometry -----------------------------------------------------------------
     def resizeEvent(self, event):
@@ -843,6 +1001,17 @@ class PanelWindow(QtWidgets.QWidget):
         for widget in self._dirty:
             widget.update()
         self._dirty.clear()
+
+    def _refresh_live(self):
+        """Repaint the live block when a cue arrives or the kick lamp is still fading; the room
+        line changes slowly, so it rides along at most four times a second."""
+        live = self.live
+        now = time.monotonic()
+        if (live.version != self._live_version or live.kick_flash() > 0
+                or now - getattr(self, "_live_painted", 0) > 0.25):
+            self._live_version = live.version
+            self._live_painted = now
+            self.reserved.update()
 
     def _refresh(self):
         """Slow tick: status text, the highlight fading, and the arming and exit countdowns."""

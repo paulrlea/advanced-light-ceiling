@@ -2,7 +2,7 @@
 import copy
 from PySide6 import QtCore, QtGui, QtWidgets
 import ui as ceiling_style
-from .widgets import PadTile, KnobTile
+from .widgets import PadTile, KnobTile, RoomHeader, PatchMap
 from . import config as patch
 from . import profiles
 from .engine import SCENES, MOVEMENTS, validate_settings
@@ -41,21 +41,18 @@ class RoomDialog(QtWidgets.QWidget):
         if parent is not None:
             parent.installEventFilter(self)
         root = QtWidgets.QVBoxLayout(self)
-        self.status = QtWidgets.QLabel()
-        self.status.setWordWrap(True)
-        self.status.setMaximumHeight(54)
-        root.addWidget(self.status)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        pages = ("Room", "Color", "Movement", "Scenes", "Manual Aim", "Laser", "Laser motion", "Fixture setup")
+        self.header = RoomHeader(pages)
+        self.header.setFixedHeight(60)
+        root.addWidget(self.header)
+        # Pages are chosen with B7/B8 (or by clicking the header); the combo holds the state.
         self.midi_page = QtWidgets.QComboBox()
-        self.midi_page.addItems(("Room", "Color", "Movement", "Scenes", "Manual Aim", "Laser", "Laser motion", "Fixture setup"))
+        self.midi_page.addItems(pages)
         self.midi_page.currentTextChanged.connect(self.change_midi_page)
-        navigation = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton("CEILING")
-        back.clicked.connect(self.hide)
-        navigation.addWidget(back)
-        navigation.addWidget(QtWidgets.QLabel("DMX / ROOM LIGHTING"))
-        navigation.addStretch()
-        navigation.addWidget(self.midi_page)
-        root.addLayout(navigation)
+        self.midi_page.hide()
+        self.active_scene = None
         self.aim_selection = QtWidgets.QComboBox()
         self.aim_selection.addItems(("Both scanners", "Scanner 1", "Scanner 2"))
         self.aim_selection.currentIndexChanged.connect(
@@ -69,7 +66,8 @@ class RoomDialog(QtWidgets.QWidget):
         root.addWidget(self.aim_readout)
         self.midi_hint = QtWidgets.QLabel()
         self.midi_hint.setWordWrap(True)
-        self.midi_hint.setStyleSheet("font-size:14px; color:#9B9797;")
+        self.midi_hint.setFont(ceiling_style.font(11.5, 600))
+        self.midi_hint.setStyleSheet(f"color:{c['DIM']}; border-top:2px solid {c['RULE']}; padding:6px 16px;")
 
         self.performance = QtWidgets.QWidget()
         performance = QtWidgets.QHBoxLayout(self.performance)
@@ -77,10 +75,15 @@ class RoomDialog(QtWidgets.QWidget):
         performance.setSpacing(0)
         banks = QtWidgets.QVBoxLayout()
         banks.setSpacing(0)
+        banks.setContentsMargins(13, 0, 13, 4)
         self.pad_tiles = []
+        self.captions = []
         for bank in ("A", "B"):
-            caption = QtWidgets.QLabel(f"BANK {bank}   /   { 'SCENES + OUTPUT' if bank == 'A' else 'PAGE CONTROLS'}")
-            caption.setFont(ceiling_style.font(11, 700))
+            caption = ceiling_style.BankCaption(self.model, bank, f"BANK {bank}",
+                "SCENES · BLACKOUT · BACK TO CEILING" if bank == "A" else
+                (lambda: f"{self.midi_page.currentText().upper()} · B7/B8 PAGE"))
+            caption.setFixedHeight(24)
+            self.captions.append(caption)
             banks.addWidget(caption)
             grid = QtWidgets.QGridLayout()
             grid.setSpacing(0)
@@ -227,9 +230,23 @@ class RoomDialog(QtWidgets.QWidget):
         self.edit_index = None
         self.fixture.currentIndexChanged.connect(self.select_fixture)
         self.select_fixture(0)
+        self.patch_map = PatchMap()
+        setup_layout.addWidget(self.patch_map)
+        adding = QtWidgets.QHBoxLayout()
+        self.new_kind = QtWidgets.QComboBox()
+        for kind in profiles.KINDS:
+            self.new_kind.addItem(profiles.label(kind), kind)
+        adding.addWidget(self.new_kind, 1)
+        add_fixture = QtWidgets.QPushButton("Add fixture")
+        add_fixture.clicked.connect(lambda: self.add_fixture(self.new_kind.currentData()))
+        adding.addWidget(add_fixture)
+        remove_fixture = QtWidgets.QPushButton("Remove selected")
+        remove_fixture.clicked.connect(self.remove_fixture)
+        adding.addWidget(remove_fixture)
+        setup_layout.addLayout(adding)
         add_laser = QtWidgets.QPushButton("Add KeoBin laser (16 channels)")
         add_laser.clicked.connect(self.add_laser)
-        setup_layout.addWidget(add_laser)
+        add_laser.hide()
         apply_button = QtWidgets.QPushButton("Apply setup and save")
         apply_button.clicked.connect(self.apply_setup)
         setup_layout.addWidget(apply_button)
@@ -260,13 +277,19 @@ class RoomDialog(QtWidgets.QWidget):
     def fit_parent(self):
         parent = self.parentWidget()
         if parent is not None:
-            top = int(34 * min(parent.height()/720, parent.width()/1280))
-            self.setGeometry(0, top, parent.width(), parent.height()-top)
+            scale = min(parent.height()/720, parent.width()/1280)
+            top = int(34 * scale)
+            bottom = getattr(parent, "mode_bar_height", 0)   # keep the mode bar showing
+            self.setGeometry(0, top, parent.width(), parent.height()-top-bottom)
+
+    visibility = None          # main.py: repaint the ceiling's status strip and mode bar
 
     def showEvent(self, event):
         self.fit_parent()
         self.raise_()
         super().showEvent(event)
+        if self.visibility:
+            self.visibility()
 
     def keyPressEvent(self, event):
         # Do not let unhandled DMX keystrokes alter the hidden ceiling page.
@@ -296,6 +319,51 @@ class RoomDialog(QtWidgets.QWidget):
         self.fixture.addItem(f["name"])
         self.fixture.setCurrentIndex(len(self.config["fixtures"])-1)
 
+    def add_fixture(self, kind=None):
+        """Add a fixture at the first free address. Kind defaults to the selected fixture's."""
+        self.store_fields()
+        if kind is None:
+            current = self.config["fixtures"][self.fixture.currentIndex()] if self.config["fixtures"] else None
+            kind = current["kind"] if current else "par"
+        try:
+            address = patch.next_free_address(self.config, kind)
+        except ValueError as exc:
+            self.error(exc)
+            return
+        names = {f["name"] for f in self.config["fixtures"]}
+        short = profiles.label(kind).split(",")[0]
+        n = 1
+        while f"{short} {n}" in names:
+            n += 1
+        f = patch.new_fixture(kind, f"{short} {n}", address)
+        self.config["fixtures"].append(f)
+        self.fixture.addItem(f["name"])
+        self.fixture.setCurrentIndex(len(self.config["fixtures"]) - 1)
+        self.header.say(f"Added {f['name']} at DMX {address}. Apply setup (B2) to send it.", "warn")
+
+    def remove_fixture(self):
+        index = self.fixture.currentIndex()
+        if len(self.config["fixtures"]) <= 1 or index < 0:
+            self.error("Keep at least one fixture in the patch")
+            return
+        self.edit_index = None
+        name = self.config["fixtures"].pop(index)["name"]
+        self.fixture.blockSignals(True)
+        self.fixture.removeItem(index)
+        self.fixture.blockSignals(False)
+        self.select_fixture(max(0, min(index, self.fixture.count() - 1)))
+        self.header.say(f"Removed {name}. Apply setup (B2) to save.", "warn")
+
+    def refresh_patch(self):
+        if hasattr(self, "patch_map") and self.midi_page.currentText() == "Fixture setup":
+            self.store_fields()
+            self.patch_map.set_patch(self.patch_colours(), self.fixture.currentIndex())
+
+    def patch_colours(self):
+        palette = ("#FF563C", "#78DC8C", "#FFB042", "#5AB4FF", "#D27BFF", "#3CE0D2", "#F4E04D", "#FF7FB0")
+        return [(f["name"], f["address"], profiles.channels(f["kind"]), palette[i % len(palette)])
+                for i, f in enumerate(self.config["fixtures"])]
+
     def set_sample_points(self):
         points = [(f["sample_x"], f["sample_y"]) for f in self.config["fixtures"]
                   if profiles.is_color(f["kind"])][:12]
@@ -322,8 +390,7 @@ class RoomDialog(QtWidgets.QWidget):
             self.edit_index = None
             self.edit_index = None
             self.select_fixture(self.fixture.currentIndex())
-            QtWidgets.QMessageBox.information(self, "Positions imported",
-                "Apply setup to save and use these sampling positions for Teensy output.")
+            self.header.say("Positions imported. Apply setup to save and send them.", "warn")
         except (ValueError, KeyError, TypeError, OSError) as exc:
             self.error(f"Could not import PAR positions: {exc}")
 
@@ -387,10 +454,13 @@ class RoomDialog(QtWidgets.QWidget):
             self.performance.setVisible(not setup)
             if setup:
                 self.tabs.setCurrentIndex(2)
+                self.refresh_patch()
         self.update_midi_hint()
 
     def update_midi_hint(self):
         page = self.midi_page.currentText()
+        if hasattr(self, "header") and hasattr(self, "runtime"):
+            self.header.set_state(page, self.header.items)
         labels = {
             "Room": "K1–K6: room / PAR / scanner / pulse / movement size / period or kick step; K7/K8: red / blue.",
             "Color": "K1: master; K2–K4: red / green / blue (selects fixed color); K5: pulse; B1: follow ceiling; B2: kick chase.",
@@ -400,42 +470,104 @@ class RoomDialog(QtWidgets.QWidget):
         }
         labels.update({"Laser": "K1–K7: intensity / group / pattern / size / color / effect / speed; B1: match ceiling.",
             "Laser motion": "K1–K6: intensity / horizontal / vertical / rotation / movement size / kick step.",
-            "Fixture setup": "K1: fixture; K2: field; K3: edit value. B1: toggle field; B2: apply setup; B3: add laser. K4: text cursor; K5: text length."})
+            "Fixture setup": "K1: fixture · K2: field · K3: value (address: any 1-512) · K4/K5: text cursor / length · B1 toggle · B2 apply and save · B3 add another of this type · B4 remove."})
         mode = "DMX" if self.midi_enabled else "Ceiling"
         extra = ""
         extra += f" Selected: {self.scene.currentText()} · Save slot {getattr(self, 'controller_slot', 1)}" if page == "Scenes" else ""
         self.midi_hint.setText(f"MIDI: {mode.upper()} · B7/B8 pages · B7+B8 Ceiling/DMX\n{labels[page]}{extra}")
         if hasattr(self, "pad_tiles"):
-            a = ["Ambient","Groove","Chase","Build","BLACKOUT","Restore","","Ceiling"]
-            b = {"Room":[], "Color":["Follow ceiling","Kick chase"],
-                 "Movement":["Hold","Sweep","Circle","Kick step","Manual aim"],
-                 "Manual Aim":["Scanner 1","Scanner 2","Both","Fine","Resume"],
-                 "Laser":["Match ceiling"], "Laser motion":[],
-                 "Scenes": ["Recall selected","", "", "", "Save slot", "Next slot"],
-                 "Fixture setup":["Toggle field","Apply setup","Add laser"]}[page]
-            b = (b+[""]*6)[:6]+["Previous page","Next page"]
-            for i, text in enumerate(a+b):
-                self.pad_tiles[i].setText(f"{'A' if i<8 else 'B'}{i%8+1}\n{text}")
-            settings = self.runtime.snapshot()["settings"]
-            for i,label in enumerate(self.knob_tiles):
-                keys = self.knob_keys()
-                key = keys[i] if i<len(keys) else ""
-                value = settings.get(key, "")
-                if key in ("red","green","blue"):
-                    value = settings["color"][("red","green","blue").index(key)]
-                if key == "scene_select":
-                    value = self.scene.currentText()
-                if isinstance(value, (float, int)):
-                    low, high = (2, 60) if key == "period" else (0, 1)
-                    if key.startswith("laser_"):
-                        high = 127 if key in ("laser_x", "laser_y", "laser_rotation") else 69 if key == "laser_color" else 255
-                    label.fraction = max(0, min(1, (value-low)/(high-low)))
-                else:
-                    label.fraction = 0
-                label.setText(f"K{i+1}  {key.replace('_',' ').title()}\n{value:.2f}" if isinstance(value,(float,int)) else f"K{i+1}  {key.replace('_',' ').title()}\n{value}")
+            self.refresh_tiles(page)
         self.aim_selection.setVisible(page == "Manual Aim")
         self.aim_fine.setVisible(page == "Manual Aim")
         self.aim_readout.setVisible(page == "Manual Aim")
+
+    KNOB_INFO = {  # label, description, (low, high), unit; 0-1 values show as percent
+        "master": ("Room level", "Everything on the DMX cable", (0, 1), "%"),
+        "pars": ("Colour fixtures", "Level of PARs and other colour fixtures", (0, 1), "%"),
+        "scanners": ("Scanners", "Scanner beam level", (0, 1), "%"),
+        "pulse": ("Kick pulse", "How hard each kick pumps the room", (0, 1), "%"),
+        "size": ("Move size", "How far scanners travel", (0, 1), "%"),
+        "period": ("Move period", "Seconds per movement cycle", (2, 60), "S"),
+        "kick_step": ("Kick step", "Movement per detected kick", (0.01, 0.25), "%"),
+        "red": ("Red", "Fixed colour; turning it stops following the ceiling", (0, 1), "%"),
+        "green": ("Green", "Fixed colour; turning it stops following the ceiling", (0, 1), "%"),
+        "blue": ("Blue", "Fixed colour; turning it stops following the ceiling", (0, 1), "%"),
+        "scene_select": ("Scene", "Pick, then B1 recalls it", None, ""),
+        "pan_nudge": ("Pan nudge", "Fine pan for the selected scanner", None, ""),
+        "tilt_nudge": ("Tilt nudge", "Fine tilt for the selected scanner", None, ""),
+        "laser": ("Laser level", "Laser output level", (0, 1), "%"),
+        "laser_group": ("Pattern group", "Stored pattern bank", (0, 255), ""),
+        "laser_pattern": ("Pattern", "Pattern number in the group", (0, 255), ""),
+        "laser_size": ("Size", "Pattern size", (0, 255), ""),
+        "laser_color": ("Colour", "Fixed laser colour value", (0, 69), ""),
+        "laser_effect": ("Effect", "Built-in effect, 0 = off", (0, 255), ""),
+        "laser_speed": ("Speed", "Built-in effect speed", (0, 255), ""),
+        "laser_x": ("Horizontal", "Pattern position", (0, 127), ""),
+        "laser_y": ("Vertical", "Pattern position", (0, 127), ""),
+        "laser_rotation": ("Rotation", "Pattern angle", (0, 127), ""),
+    }
+
+    def refresh_tiles(self, page):
+        settings = self.runtime.snapshot()["settings"]
+        blackout = settings["blackout"]
+        for i, name in enumerate(SCENES):
+            if i < 4:
+                self.pad_tiles[i].show_pad(name, "LIVE" if self.active_scene == name and not blackout else None,
+                                           "on" if self.active_scene == name and not blackout else "idle")
+        self.pad_tiles[4].show_pad("Blackout", "ON" if blackout else "TAP", "selected" if blackout else "reserved")
+        self.pad_tiles[5].show_pad("Restore", "LIGHTS BACK" if blackout else None, "idle")
+        self.pad_tiles[6].show_pad("")
+        self.pad_tiles[7].show_pad("Ceiling", "BACK", "idle")
+
+        def toggle(label, on):
+            return (label, "ON" if on else "OFF", "on" if on else "idle")
+        movement = settings["movement"]
+        selection = self.aim_selection.currentIndex()
+        b = {"Room": [], "Color": [toggle("Follow ceiling", settings["follow"]), toggle("Kick chase", settings["chase"])],
+             "Movement": [toggle(m, movement == m) for m in MOVEMENTS[:4]] + [("Manual aim", None, "idle")],
+             "Manual Aim": [toggle("Scanner 1", selection == 1), toggle("Scanner 2", selection == 2),
+                            toggle("Both", selection == 0), toggle("Fine", self.aim_fine.isChecked()),
+                            ("Resume", movement if movement != "Manual" else self.auto_movement, "idle")],
+             "Laser": [toggle("Match ceiling", settings["laser_follow"])], "Laser motion": [],
+             "Scenes": [("Recall", self.scene.currentText().upper(), "idle"), None, None, None,
+                        ("Save slot", f"SLOT {getattr(self, 'controller_slot', 1)}", "idle"), ("Next slot", None, "idle")],
+             "Fixture setup": [("Toggle field", None, "idle"), ("Apply + save", None, "idle"),
+                               ("Add fixture", None, "idle"), ("Remove", None, "idle")]}[page]
+        b = (b + [None] * 6)[:6]
+        pages = [self.midi_page.itemText(i) for i in range(self.midi_page.count())]
+        here = pages.index(page)
+        b += [("Prev page", pages[here - 1].upper(), "idle"), ("Next page", pages[(here + 1) % len(pages)].upper(), "idle")]
+        for i, item in enumerate(b):
+            self.pad_tiles[8 + i].show_pad(*(item or ("",)))
+
+        keys = self.knob_keys()
+        for i, tile in enumerate(self.knob_tiles):
+            key = keys[i] if i < len(keys) else ""
+            if not key:
+                tile.show_knob(None)
+                continue
+            label, desc, span, unit = self.KNOB_INFO.get(key, (key.replace("_", " ").title(), "", (0, 1), ""))
+            value = settings.get(key)
+            if key in ("red", "green", "blue"):
+                value = settings["color"][("red", "green", "blue").index(key)]
+            if key == "scene_select":
+                tile.show_knob(label, 0, self.scene.currentText(), "", desc)
+            elif key.endswith("_nudge"):
+                tile.show_knob(label, 0, "±", "TURN", desc)
+            elif isinstance(value, (int, float)):
+                low, high = span
+                fraction = max(0.0, min(1.0, (value - low) / (high - low)))
+                if unit == "%":
+                    number = f"{value * 100:.0f}"
+                elif high > 1 and float(value).is_integer():
+                    number = f"{int(value)}"
+                else:
+                    number = f"{value:.1f}"
+                tile.show_knob(label, fraction, number, unit, desc)
+            else:
+                tile.show_knob(label, 0, str(value), "", desc)
+        for caption in getattr(self, "captions", ()):
+            caption.update()
 
     def resume_movement(self):
         self.runtime.aim(pan=0)
@@ -447,6 +579,8 @@ class RoomDialog(QtWidgets.QWidget):
         self.runtime.aim(pan=0)
         self.midi_toggle.setChecked(False)
         super().hideEvent(event)
+        if self.visibility:
+            self.visibility()
 
     @QtCore.Slot(object)
     def apply_midi(self, event):
@@ -545,7 +679,8 @@ class RoomDialog(QtWidgets.QWidget):
                         widget = fields[self.setup_field%len(fields)]
                         if isinstance(widget,QtWidgets.QCheckBox): widget.toggle()
                 elif event.index == 1: self.apply_setup()
-                elif event.index == 2: self.add_laser()
+                elif event.index == 2: self.add_fixture()
+                elif event.index == 3: self.remove_fixture()
             elif page == "Laser" and event.index == 0:
                 self.runtime.update({"laser_follow": not self.runtime.snapshot()["settings"]["laser_follow"]})
                 self.sync_controls()
@@ -586,7 +721,8 @@ class RoomDialog(QtWidgets.QWidget):
             self.model.apply(event)
 
     def error(self, exc):
-        QtWidgets.QMessageBox.warning(self, "Room lighting", str(exc))
+        # Never a modal box: on the kiosk there is no mouse to close it, and a show can't stop.
+        self.header.say(str(exc), "bad")
 
     def blackout(self):
         self.runtime.aim(pan=0)
@@ -606,6 +742,7 @@ class RoomDialog(QtWidgets.QWidget):
             self.model._send(setting)
             self.model._emit("knobs")
         self.runtime.update({"blackout": False})
+        self.update_midi_hint()
 
     def choose_color(self):
         color = QtWidgets.QColorDialog.getColor(parent=self)
@@ -647,6 +784,7 @@ class RoomDialog(QtWidgets.QWidget):
 
     def recall_scene(self):
         name = self.scene.currentText()
+        self.active_scene = name
         try:
             if name in SCENES:
                 self.runtime.update(SCENES[name])
@@ -714,7 +852,7 @@ class RoomDialog(QtWidgets.QWidget):
         for key, value in f.items():
             if key == "kind":
                 self.editor_form.addRow("Profile", QtWidgets.QLabel(
-                    f"{profiles.label(value)} / {profiles.channels(value)} channels"))
+                    profiles.label(value)))
                 continue
             if key == "verified":
                 continue
@@ -777,11 +915,11 @@ class RoomDialog(QtWidgets.QWidget):
         send_preview = getattr(self.link, "send_fixture_preview", None)
         if send_preview is not None and self.backend == "preview":
             send_preview(state["frame"], self.runtime.engine.config)
-        self.status.setText(f"{self.backend.upper()} · {state['status']} · "
-            f"{'enabled' if state['enabled'] else 'disabled'} · "
-            f"{'blackout' if state['settings']['blackout'] else 'scene active'} · "
-            f"{'ceiling cues live' if state['fresh'] else 'no fresh ceiling cues'} · "
-            f"{'nearby PAR colors' if state['spatial'] else 'palette color fallback'}\n{state['error']}")
+        self.header.set_state(self.midi_page.currentText(), self.health(state))
+        if state["error"] and state["error"] != getattr(self, "_shown_error", ""):
+            self.header.say(state["error"], "bad")
+        self._shown_error = state["error"]
+        self.refresh_patch()
         lines = []
         for f in self.runtime.engine.config["fixtures"]:
             start = f["address"] - 1
@@ -789,6 +927,29 @@ class RoomDialog(QtWidgets.QWidget):
             lines.append(f"{f['name']} @{start+1}: " + " ".join(str(v) for v in state["frame"][start:start+count]))
         self.preview.setText("\n".join(lines))
         self.update_midi_hint()
+
+    def health(self, state=None):
+        """[(text, ok|warn|bad|dim)] for the room header and the ceiling page's live block."""
+        state = state or self.runtime.snapshot()
+        connected = self.backend == "preview" or state["enabled"]
+        fixtures = self.runtime.engine.config["fixtures"]
+        live = sum(1 for f in fixtures if f["enabled"])
+        return [(f"{self.backend} · {state['status']}", "ok" if connected else "bad"),
+                (f"{live}/{len(fixtures)} fixtures", "ok" if live else "warn"),
+                ("blackout" if state["settings"]["blackout"] else (self.active_scene or "manual"),
+                 "bad" if state["settings"]["blackout"] else "ok"),
+                ("following ceiling" if state["fresh"] and state["settings"]["follow"] else
+                 "ceiling cues" if state["fresh"] else "no ceiling cues",
+                 "ok" if state["fresh"] else "warn")]
+
+    def summary(self):
+        """What the ceiling page's live block shows about the room."""
+        state = self.runtime.snapshot()
+        settings = state["settings"]
+        return dict(health=self.health(state), master=settings["master"],
+                    blackout=settings["blackout"], movement=settings["movement"],
+                    scene=self.active_scene, color=tuple(settings["color"]),
+                    follow=settings["follow"])
 
     def shutdown(self):
         self.timer.stop()

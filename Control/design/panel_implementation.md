@@ -103,7 +103,7 @@ are the two `stretch: 1` items. At 720p that is ~284 and ~180 respectively.
 QVBoxLayout(margins 0, spacing 0)
 ├ StatusStrip            fixed 34 + bottom rule
 ├ QHBoxLayout stretch 1
-│ ├ QVBoxLayout width 552   ─ BankCaption A / PadGrid A / BankCaption B / PadGrid B / ReservedBlock(stretch 1)
+│ ├ QVBoxLayout width 552   ─ BankCaption A / PadGrid A / BankCaption B / PadGrid B / LiveBlock(stretch 1)
 │ └ QVBoxLayout stretch 1   ─ KnobGrid(fixed 336) / DisplayPane(stretch 1) / KeyStrip(fixed 56)
 └ QHBoxLayout            ─ MessageLane(width 552) / JoyRow(stretch 1), fixed 34 + top rule
 ```
@@ -399,3 +399,15 @@ Add a `--screenshot` run per state in §7 and diff against the artboards.
    folder convention should stay compatible.
 4. **Arm window.** 5 s per the brief owner; if it feels long in use, 3 s is the next value to try.
    It is one constant (`ARM_S`).
+
+
+## 2026-12 rebuild notes
+
+- The reserved block is now the **LiveBlock**: tempo from the kicks (median interval, a skipped
+  kick counts as two beats), a kick lamp and count, bass level, the ceiling's colour, effect and
+  brightness, and the room lighting at a glance. It reads the `# dmx` cue lines through
+  `panel/live.py` (`link.on_live`), so it needs no new firmware command and works without DMX.
+- `paint_pad` and `paint_knob` are module functions shared with the Room lighting page
+  (`dmx/widgets.py`), so both pages are one component set.
+- A painted **ModeBar** at the bottom says whether the MPK drives the ceiling or the room
+  (B7+B8 / F8); the status strip shows `ROOM · <page>` while the room page is up.

@@ -186,12 +186,15 @@ def main():
                     toggle_midi_mode()
                 else:
                     room.show()
-            button = QtWidgets.QPushButton("CEILING   /   DMX ROOM LIGHTING    ·    F8 or B7+B8")
-            from ui import font, C
-            button.setFont(font(11, 700))
-            button.setStyleSheet(f"background:{C['BG']}; color:{C['B_GREEN']}; border:0; border-top:1px solid {C['RULE']}; padding:8px;")
-            button.clicked.connect(open_room)
-            window.layout().addWidget(button)
+            from ui import ModeBar
+            bar = ModeBar(model, room.isVisible)
+            bar.on_click = open_room
+            bar.setFixedHeight(30)
+            window.mode_bar_height = 30
+            window.layout().addWidget(bar)
+            window.room_summary = room.summary
+            window.status.room_page = lambda: room.midi_page.currentText() if room.isVisible() else None
+            room.visibility = lambda: (bar.update(), window.status.update())
             from PySide6 import QtGui
             shortcut = QtGui.QShortcut(QtGui.QKeySequence("F9"), window)
             shortcut.activated.connect(open_room)

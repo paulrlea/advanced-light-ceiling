@@ -23,7 +23,8 @@ TEENSY_VID = 0x16C0
 def _poll_dmx(link):
     """Optional bounded polling: no cue traffic for existing panel clients."""
     now = time.monotonic()
-    if getattr(link, "on_dmx", None) is not None and now >= getattr(link, "_dmx_due", 0):
+    wanted = getattr(link, "on_dmx", None) is not None or getattr(link, "on_live", None) is not None
+    if wanted and now >= getattr(link, "_dmx_due", 0):
         points = getattr(link, "dmx_points", None) if link.name == "teensy" else None
         command = "dmx" + (" " + " ".join(f"{v:.1f}" for point in points for v in point) if points else "")
         link.outbox.command(command)
@@ -33,9 +34,13 @@ def _poll_dmx(link):
 def _dmx_reply(link, reply):
     if reply.startswith("# dmx "):
         link._dmx_due = time.monotonic() + 0.025
-        callback = getattr(link, "on_dmx", None)
-        if callback is not None:
-            callback(reply)
+        for name in ("on_dmx", "on_live"):     # room lighting, then the live block
+            callback = getattr(link, name, None)
+            if callback is not None:
+                try:
+                    callback(reply)
+                except Exception:               # a bad cue must never kill the link thread
+                    pass
         return True
     return False
 

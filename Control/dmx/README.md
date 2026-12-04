@@ -18,9 +18,9 @@ Open **Room lighting / fixture setup**, or press **F9**. Select Groove and recal
 the preview backend never opens OLA or a USB-DMX device. The simulator provides
 the same cue protocol as the updated Teensy firmware.
 
-With Follow ceiling enabled, each of the first four PARs now uses the rendered
+With Follow ceiling enabled, each colour fixture (up to 12, in patch order) uses the rendered
 colors of the four nearest ceiling LEDs, weighted by distance, with an 80 ms color
-blend. Dark local areas fade that PAR's RGB to black; master brightness is applied
+blend. Dark local areas fade that fixture's colour to black; master brightness is applied
 once. Uniform effects still produce matching PAR colors. Scanners retain their
 palette-to-color-wheel mapping, and fixed-color mode remains available.
 
@@ -40,7 +40,9 @@ and goes dark without them. Room blackout also sets ceiling brightness to zero.
 Restore room restores its previous brightness. Live output starts automatically
 when the configured adapter connects.
 
-## Fixture setup
+## Fixture setup (patch v2)
+
+The default patch:
 
 | Fixture | Starting address | Channels |
 | --- | ---: | --- |
@@ -51,16 +53,23 @@ when the configured adapter connects.
 | Scanner left | 101 | 101-109 |
 | Scanner right | 110 | 110-118 |
 
-Set matching addresses on the physical fixtures. Address overlap and range checks
-include disabled fixtures. DMX channels run in address order. The live frame stops
-before the lowest address of an unverified scanner or laser, so keep PARs below
-those fixtures in custom patches.
+Every fixture can sit at any start address from 1 to 512, in any order. The whole
+512-channel universe is sent on every frame; there is no verification gate, so a
+fixture is live as soon as it is enabled and the adapter connects.
 
-Fixture setup lets you edit name, address, enable state and brightness trim. PARs
-also expose Ch 5 strobe-off, Ch 6 manual RGB and Ch 7 inactive speed. PARs work
-without a verification checkbox. Use **Values / mode / wiring verified** for
-scanners and lasers after confirming their settings. **Apply setup** restarts the
-worker with the current room settings, including blackout.
+Profiles (`profiles.py`): RGB PAR (7 ch), RGB (3), Dimmer + RGB (4), RGBW (4),
+Dimmer + RGBW (5), Roboscan 518 Mode 3 (9) and KeoBin laser (16). Dimmer profiles get
+full-scale colour with the level on the dimmer; RGBW profiles move the common white
+part of the colour onto W. Any number of colour fixtures follow the ceiling and the
+kick chase.
+
+Fixture setup shows a 512-slot map of the patch (overlaps in red). **Add fixture**
+puts the chosen profile at the first free address; from the MPK, B3 adds another of
+the selected fixture's type and B4 removes it. Edit name, address, enable state and
+trim with K1-K3, then **Apply setup** (B2) to save and restart output with the current
+room settings. Overlaps are refused with both fixtures named, shown in the room
+header rather than in a dialog. Version 1 patch files are migrated on load (the old
+`verified` flag is dropped).
 
 For Teensy output, Sample X/Y specify each PAR's ceiling sampling point in room
 centimeters (defaults match the four corners of the 366 cm demo room). Set these
@@ -209,8 +218,7 @@ uploading before deploying firmware changes.
 
 ### KeoBin 16-channel laser
 In Fixture setup choose **Add KeoBin laser**, then **Apply setup and save**.
-The first free address starting at 201 is selected. The fixture starts disabled
-and unverified. Set the projector to its matching 16-channel DMX mode/address.
+The first free address starting at 201 is selected. Set the projector to its matching 16-channel DMX mode/address.
 The Laser tab controls intensity, stored pattern group/number, size, position,
 rotation, built-in effect and speed. These values are included in saved scenes.
 Room Kick step also advances laser horizontal position within Movement size.
@@ -221,8 +229,17 @@ manual 0–127 ranges. Fixed color values 5/15/25/35/45/55/65 are configurable
 assumptions, not confirmed boundaries from DMX_5country.pdf. Verify before live use.
 The map accepts laser frames and displays an approximate colored beam only;
 exact wall patterns and custom-text uploading are not implemented.
-DMX blackout is not a physical laser interlock. Verify physical aiming and controls
-before marking the fixture verified.
+DMX blackout is not a physical laser interlock. Check physical aiming before a show.
 
 ### Potato fixture interface
-The Room lighting screen uses the ceiling panel palette, two banks of eight large pad buttons and eight labeled knob tiles. B7/B8 cycle Room, Color, Movement, Scenes, Manual Aim, Laser, Laser motion and Fixture setup. B7+B8 switches Ceiling/DMX. Output starts on adapter connection. A5 blacks out and A6 restores on every page. Scenes K2 selects any scene, B1 recalls, B5 saves the current controller slot and B6 chooses the next of four slots. Setup K1 selects fixture, K2 field, K3 value, K4 text cursor and K5 text length; B2 applies and B3 adds a laser. Scanners and lasers retain fixture verification. Laser values and setup changes are reachable from the controller. Run Control/dmx/room_ui_check.py from the repository root to verify the interface offscreen.
+The Room lighting page is drawn with the ceiling page's own pads, knobs and captions
+(`ui.paint_pad` / `ui.paint_knob`), so both pages read the same way. The header shows the
+page tabs and output health (backend, fixtures live, scene or blackout, ceiling cues);
+errors appear on the line under it and never as a dialog, since the kiosk has no mouse.
+B7/B8 cycle Room, Color, Movement, Scenes, Manual Aim, Laser, Laser motion and Fixture
+setup; the pads show each page's toggles with ON/OFF states. B7+B8 (or F8) switches the
+MPK between Ceiling and Room; the bar at the bottom of the screen shows which one it drives.
+A1-A4 recall scenes (the live one is lit), A5 blacks out and A6 restores on every page.
+Scenes K2 selects any scene, B1 recalls, B5 saves the current controller slot and B6
+chooses the next of four slots. Run Control/dmx/room_ui_check.py from the repository root
+to check the interface offscreen.

@@ -31,8 +31,29 @@ with tempfile.TemporaryDirectory(dir='sim/build') as temp:
     assert room.fixture.currentIndex()==1
     room.apply_midi(Knob(1,1))
     room.apply_midi(Knob(2,1))
+    room.store_fields()
+    assert room.config['fixtures'][1]['address']==9   # K3 moved PAR 2 (now overlapping PAR 3)
+    room.apply_midi(Knob(2,-1))
+    # Patch: add a fixture of any profile at the first free address, from the MPK too.
+    before=len(room.config['fixtures'])
+    room.add_fixture('rgbw4')
+    added=room.config['fixtures'][-1]
+    assert added['kind']=='rgbw4' and added['address']==29 and added['enabled'], added
+    room.apply_midi(Pad('B',2,True))            # B3: another of the selected type
+    assert room.config['fixtures'][-1]['address']==33
+    room.apply_midi(Pad('B',3,True))            # B4: remove it again
+    assert len(room.config['fixtures'])==before+1
+    room.apply_midi(Pad('B',1,True))            # B2: apply and save
+    assert len(room.runtime.engine.config['fixtures'])==before+1
+    room.config['fixtures'][-1]['address']=1    # an overlap is reported inline, not in a modal box
+    room.edit_index=None
+    room.apply_setup()
+    assert 'overlaps' in room.header.notice[0], room.header.notice
+    room.midi_page.setCurrentText('Fixture setup')
+    app.processEvents()
+    room.grab().save('sim/build/potato-patch.png')
     room.midi_page.setCurrentText('Room')
     app.processEvents()
     room.grab().save('sim/build/potato-fixtures.png')
     room.shutdown()
-print('PASS: laser knobs, page navigation, scene saving, fixture selection/editing, 720p rendering')
+print('PASS: laser knobs, page navigation, scene saving, fixture selection/editing, patch add/remove/overlap, 720p rendering')
