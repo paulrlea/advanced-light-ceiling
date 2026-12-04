@@ -4,6 +4,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 import ui as ceiling_style
 from .widgets import PadTile, KnobTile
 from . import config as patch
+from . import profiles
 from .engine import SCENES, MOVEMENTS, validate_settings
 from .runtime import Runtime
 
@@ -182,7 +183,7 @@ class RoomDialog(QtWidgets.QWidget):
         laser_form = QtWidgets.QFormLayout(laser)
         tabs.addTab(laser, "Laser")
         hint = QtWidgets.QLabel("Stored patterns for wall projection. Color values are editable placeholders. "
-            "Enable and verify the fixture in Setup. Saved scenes include these controls.")
+            "Enable the fixture in Setup. Saved scenes include these controls.")
         hint.setWordWrap(True)
         laser_form.addRow(hint)
         for key, label, high in (("laser_group", "Pattern group", 255),
@@ -209,8 +210,8 @@ class RoomDialog(QtWidgets.QWidget):
         tabs.addTab(setup, "Fixture setup")
         instructions = QtWidgets.QLabel("Edit each fixture, then Apply setup. Output starts when the adapter connects. "
             "PAR values start at 0 as editable placeholders, not confirmed defaults. "
-            "Scanners require Mode 3, correct polarity and verified aiming limits. "
-            "DMX addresses at or after the first unverified scanner or laser stay off the cable.")
+            "Every fixture is sent on all 512 channels at all times; set any start address 1-512. "
+            "Overlapping addresses are reported by name when you apply.")
         instructions.setWordWrap(True)
         setup_layout.addWidget(instructions)
         self.fixture = QtWidgets.QComboBox()
@@ -278,12 +279,12 @@ class RoomDialog(QtWidgets.QWidget):
 
     def add_laser(self):
         self.store_fields()
-        occupied = set()
-        for f in self.config["fixtures"]:
-            occupied.update(range(f["address"], f["address"]+{"par":7,"scanner":9,"laser":16}[f["kind"]]))
-        address = next((a for a in list(range(201,498))+list(range(1,201))
-                        if not occupied.intersection(range(a,a+16))), None)
-        if address is None:
+        try:
+            try:
+                address = patch.next_free_address(self.config, "laser", start=201)
+            except ValueError:
+                address = patch.next_free_address(self.config, "laser")
+        except ValueError:
             self.error("No free block of 16 channels")
             return
         names = {f["name"] for f in self.config["fixtures"]}
@@ -296,8 +297,9 @@ class RoomDialog(QtWidgets.QWidget):
         self.fixture.setCurrentIndex(len(self.config["fixtures"])-1)
 
     def set_sample_points(self):
-        points = [(f["sample_x"], f["sample_y"]) for f in self.config["fixtures"] if f["kind"] == "par"][:4]
-        self.link.dmx_points = (points + [(183.0, 183.0)]*4)[:4]
+        points = [(f["sample_x"], f["sample_y"]) for f in self.config["fixtures"]
+                  if profiles.is_color(f["kind"])][:12]
+        self.link.dmx_points = points or [(183.0, 183.0)]
 
     def import_sample_points(self):
         import json
@@ -312,8 +314,8 @@ class RoomDialog(QtWidgets.QWidget):
             self.store_fields()
             config = copy.deepcopy(self.config)
             for f in config["fixtures"]:
-                if f["kind"] == "par":
-                    pose = data["placements"][f"par:{f['address']}"]
+                if profiles.is_color(f["kind"]):
+                    pose = data["placements"].get(f"{f['kind']}:{f['address']}") or data["placements"][f"par:{f['address']}"]
                     f["sample_x"] = float(patch.number(pose["x"], 0, 100000, "Sample X"))
                     f["sample_y"] = float(patch.number(pose["y"], 0, 100000, "Sample Y"))
             self.config = config
@@ -712,8 +714,9 @@ class RoomDialog(QtWidgets.QWidget):
         for key, value in f.items():
             if key == "kind":
                 self.editor_form.addRow("Profile", QtWidgets.QLabel(
-                    {"par": "RGB PAR / 7 channels", "scanner": "Roboscan 518 / Mode 3 / 9 channels",
-                     "laser": "KeoBin / 16 channels"}[value]))
+                    f"{profiles.label(value)} / {profiles.channels(value)} channels"))
+                continue
+            if key == "verified":
                 continue
             if type(value) is bool:
                 widget = QtWidgets.QCheckBox()
@@ -739,7 +742,7 @@ class RoomDialog(QtWidgets.QWidget):
                 widget.setSingleStep(0.01)
                 widget.setValue(value)
             self.fields[key] = widget
-            labels = {"verified": "Values / mode / wiring verified", "manual": "Ch 6 manual RGB value",
+            labels = {"manual": "Ch 6 manual RGB value",
                       "strobe_off": "Ch 5 strobe-off value", "speed_off": "Ch 7 inactive speed",
                       "control": "Neutral control (0–10 only)"}
             self.editor_form.addRow(labels.get(key, key.replace("_", " ").capitalize()), widget)
@@ -774,17 +777,15 @@ class RoomDialog(QtWidgets.QWidget):
         send_preview = getattr(self.link, "send_fixture_preview", None)
         if send_preview is not None and self.backend == "preview":
             send_preview(state["frame"], self.runtime.engine.config)
-        limit = self.runtime.verification_limit
-        verification = f" · Verify {limit['name']} for DMX address {limit['address']} onward" if limit else ""
         self.status.setText(f"{self.backend.upper()} · {state['status']} · "
             f"{'enabled' if state['enabled'] else 'disabled'} · "
             f"{'blackout' if state['settings']['blackout'] else 'scene active'} · "
             f"{'ceiling cues live' if state['fresh'] else 'no fresh ceiling cues'} · "
-            f"{'nearby PAR colors' if state['spatial'] else 'palette color fallback'}{verification}\n{state['error']}")
+            f"{'nearby PAR colors' if state['spatial'] else 'palette color fallback'}\n{state['error']}")
         lines = []
         for f in self.runtime.engine.config["fixtures"]:
             start = f["address"] - 1
-            count = {"par":7, "scanner":9, "laser":16}[f["kind"]]
+            count = profiles.channels(f["kind"])
             lines.append(f"{f['name']} @{start+1}: " + " ".join(str(v) for v in state["frame"][start:start+count]))
         self.preview.setText("\n".join(lines))
         self.update_midi_hint()

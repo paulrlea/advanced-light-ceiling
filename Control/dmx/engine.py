@@ -2,6 +2,7 @@
 import math
 import copy
 from .config import validate, number, integer
+from . import profiles
 
 MOVEMENTS = ("Hold", "Sweep", "Circle", "Kick step", "Manual")
 
@@ -72,8 +73,10 @@ class Cue:
 
     def feed(self, line, now):
         parts = line.split()
-        if not ((len(parts) == 15 and parts[:3] == ["#", "dmx", "1"]) or
-                (len(parts) == 27 and parts[:3] == ["#", "dmx", "2"])):
+        # v1: 15 fields. v2: the same plus RGB for each of 1-12 requested sample points.
+        extra = len(parts) - 15
+        if not ((extra == 0 and parts[:3] == ["#", "dmx", "1"]) or
+                (parts[:3] == ["#", "dmx", "2"] and extra % 3 == 0 and 3 <= extra <= 36)):
             return False
         try:
             session = parts[3]
@@ -105,11 +108,26 @@ class Cue:
                 self.kick_events += delta
         self.session, self.ms, self.sequence, self.hits = session, ms, seq, hits
         self.received, self.rgb, self.brightness = now, (r, g, b), brightness
-        self.par_rgb = [tuple(spatial[i:i+3]) for i in range(0, 12, 3)] if spatial else None
+        self.par_rgb = [tuple(spatial[i:i+3]) for i in range(0, len(spatial), 3)] if spatial else None
         return True
 
     def fresh(self, now):
         return now - self.received < 0.75
+
+
+def color_channels(f, intensity, rgb):
+    """DMX values for a colour fixture, following its profile's channel layout. Fixtures with a
+    master dimmer get full-scale colour and the level on the dimmer; the rest get the level folded
+    into the colour. RGBW fixtures move the common white part of the colour onto W."""
+    layout = profiles.PROFILES[f["kind"]]["layout"]
+    r, g, b = rgb
+    w = 0.0
+    if "w" in layout:
+        w = min(r, g, b)
+        r, g, b = r - w, g - w, b - w
+    scale = 1.0 if "dim" in layout else intensity
+    values = dict(dim=intensity, r=r*scale, g=g*scale, b=b*scale, w=w*scale)
+    return bytes(max(0, min(255, round(255*values[c]))) if c in values else f[c] for c in layout)
 
 
 # Selected whole-color slots from the Martin table, avoiding split/rotation ranges.
@@ -211,29 +229,33 @@ class Engine:
         self.last_at = now
         frame = bytearray(512)
         par_index = scanner_index = 0
+        color_count = sum(1 for f in self.config["fixtures"] if profiles.is_color(f["kind"]) and f["enabled"]) or 1
+        chase_slot = 0
         for index, f in enumerate(self.config["fixtures"]):
             offset = f["address"] - 1
-            count = {"par": 7, "scanner": 9, "laser": 16}[f["kind"]]
+            count = profiles.channels(f["kind"])
             if offset + count > channel_limit:
-                par_index += f["kind"] == "par"
+                par_index += profiles.is_color(f["kind"])
                 scanner_index += f["kind"] == "scanner"
                 continue
             intensity = level * f["trim"] if f["enabled"] else 0
-            if f["kind"] == "par":
-                par_rgb = (self.cue.par_rgb[par_index] if s["follow"] and self.cue.par_rgb is not None
-                           and par_index < 4 else rgb)
+            if profiles.is_color(f["kind"]):
+                samples = self.cue.par_rgb
+                par_rgb = (samples[par_index] if s["follow"] and samples is not None
+                           and par_index < len(samples) else rgb)
                 # Smooth nearby pixel changes without averaging the whole ceiling together.
                 previous = self._par_colors.get(index, par_rgb)
                 alpha = 1-math.exp(-dt/0.08)
                 par_rgb = tuple(a+(b-a)*alpha for a, b in zip(previous, par_rgb))
                 self._par_colors[index] = par_rgb
                 intensity *= s["pars"] * (1 - s["pulse"] + s["pulse"] * pulse)
-                if s["chase"] and par_index != beat % 4:
-                    intensity *= 0.15
-                frame[offset:offset+7] = bytes([round(255 * intensity),
-                    *(round(255 * c) for c in par_rgb), f["strobe_off"], f["manual"], f["speed_off"]])
+                if s["chase"] and f["enabled"]:
+                    if chase_slot != beat % color_count:
+                        intensity *= 0.15
+                    chase_slot += 1
+                frame[offset:offset+count] = color_channels(f, intensity, par_rgb)
                 par_index += 1
-            elif f["kind"] == "laser":
+            elif profiles.role(f["kind"]) == "laser":
                 colors = (("white", (1,1,1)), ("red", (1,0,0)), ("blue", (0,0,1)),
                           ("pink", (1,0,1)), ("cyan", (0,1,1)), ("yellow", (1,1,0)), ("green", (0,1,0)))
                 key = min(colors, key=lambda item: sum((a-b)**2 for a,b in zip(item[1], rgb)))[0]

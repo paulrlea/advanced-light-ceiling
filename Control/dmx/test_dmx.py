@@ -268,7 +268,7 @@ class DmxTests(unittest.TestCase):
             r.close()
         self.assertFalse(r.thread.is_alive())
 
-    def test_ola_shutdown_sends_dark_frame_and_verification_gate(self):
+    def test_ola_shutdown_sends_dark_frame_and_full_universe(self):
         frames = []
 
         class Wrapper:
@@ -311,8 +311,8 @@ class DmxTests(unittest.TestCase):
                 time.sleep(0.08)
             finally:
                 r.close()
-            self.assertTrue(any(frame[0] > 0 for frame in frames))
-            self.assertTrue(all(len(frame) == 100 for frame in frames))
+            self.assertTrue(any(frame[0] > 0 and frame[101] > 0 for frame in frames))
+            self.assertTrue(all(len(frame) == 512 for frame in frames))
             self.assertEqual(frames[-1][0], 0)
             self.assertFalse(r.thread.is_alive())
 

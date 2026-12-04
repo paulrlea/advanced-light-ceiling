@@ -1,33 +1,45 @@
-"""Validated, versioned patch. Live verification is deliberately explicit."""
+"""Validated, versioned patch: which fixtures exist and the DMX address each one starts at.
+
+Every fixture is a profile (`kind`, see profiles.py) plus a user-set start address. Any fixture
+may sit at any address in the universe as long as it doesn't overlap another. All enabled fixtures
+get DMX output; there is no verification step.
+"""
 import copy
 import json
 import math
 from pathlib import Path
 
+from . import profiles
+
+VERSION = 2
+ROOM_CORNERS = ((43.92, 43.92), (322.08, 43.92), (43.92, 322.08), (322.08, 322.08))
+
+
+def new_fixture(kind, name, address, **overrides):
+    """A fixture of `kind` with that profile's defaults."""
+    if kind not in profiles.PROFILES:
+        raise ValueError(f"Unknown fixture profile {kind!r}")
+    f = dict(name=name, kind=kind, address=address, enabled=True,
+             trim=0.25 if profiles.role(kind) == "laser" else 0.5 if kind == "scanner" else 1.0)
+    if profiles.is_color(kind):
+        f.update(sample_x=183.0, sample_y=183.0)
+    f.update(copy.deepcopy(profiles.PROFILES[kind]["fields"]))
+    f.update(overrides)
+    return f
+
 
 def laser_fixture(address=201, name="Wall laser"):
-    return dict(name=name, kind="laser", address=address, enabled=False,
-                verified=False, trim=0.25,
-                **{"color_"+k: v for k,v in zip(
-                    ("white", "red", "blue", "pink", "cyan", "yellow", "green"),
-                    (5,15,25,35,45,55,65))})
+    return new_fixture("laser", name, address)
 
 
 def default_config():
     fixtures = []
     for i, address in enumerate((1, 8, 15, 22)):
-        fixtures.append(dict(name=f"PAR {i + 1}", kind="par", address=address,
-                             enabled=True, trim=1.0,
-                             sample_x=43.92 if i % 2 == 0 else 322.08,
-                             sample_y=43.92 if i < 2 else 322.08,
-                             strobe_off=0, manual=0, speed_off=0))
+        x, y = ROOM_CORNERS[i]
+        fixtures.append(new_fixture("par", f"PAR {i + 1}", address, sample_x=x, sample_y=y))
     for name, address in (("Scanner left", 101), ("Scanner right", 110)):
-        fixtures.append(dict(name=name, kind="scanner", address=address,
-                             enabled=False, verified=False, trim=0.5,
-                             control=0, dimmer_closed=0, dimmer_open=255,
-                             pan_min=0.35, pan_max=0.65, tilt_min=0.35, tilt_max=0.65,
-                             pan_invert=False, tilt_invert=False))
-    return dict(version=1, universe=1, hz=30, fixtures=fixtures, scenes={})
+        fixtures.append(new_fixture("scanner", name, address))
+    return dict(version=VERSION, universe=1, hz=30, fixtures=fixtures, scenes={})
 
 
 def number(value, low, high, label):
@@ -45,52 +57,92 @@ def integer(value, low, high, label):
     return int(value)
 
 
+def footprint(f):
+    """The DMX addresses a fixture occupies, first to last."""
+    return f["address"], f["address"] + profiles.channels(f["kind"]) - 1
+
+
+def next_free_address(config, kind, start=1, skip=None):
+    """The lowest start address >= start where a `kind` fixture fits without overlapping."""
+    count = profiles.channels(kind)
+    taken = set()
+    for f in config["fixtures"]:
+        if f is skip or f.get("kind") not in profiles.PROFILES:
+            continue
+        lo, hi = footprint(f)
+        taken.update(range(lo, hi + 1))
+    for address in range(max(1, start), 514 - count):
+        if not taken & set(range(address, address + count)):
+            return address
+    raise ValueError("No room left in the universe for that fixture")
+
+
+def clashes(config):
+    """Pairs of fixture names whose address ranges overlap (for the patch screen)."""
+    out = []
+    fx = [f for f in config["fixtures"] if f.get("kind") in profiles.PROFILES]
+    for i, a in enumerate(fx):
+        for b in fx[i + 1:]:
+            (a0, a1), (b0, b1) = footprint(a), footprint(b)
+            if a0 <= b1 and b0 <= a1:
+                out.append((a["name"], b["name"]))
+    return out
+
+
+def migrate(config):
+    """Bring an older saved patch up to the current version (in place)."""
+    if config.get("version") == 1:
+        for f in config.get("fixtures", []):
+            f.pop("verified", None)  # verification no longer gates output
+        config["version"] = VERSION
+    return config
+
+
 def validate(config):
-    config = copy.deepcopy(config)
-    if config.get("version") != 1:
+    config = migrate(copy.deepcopy(config))
+    if config.get("version") != VERSION:
         raise ValueError("Unsupported DMX patch version")
     integer(config["universe"], 1, 63999, "Universe")
-    integer(config["hz"], 10, 40, "Refresh rate")
+    integer(config["hz"], 10, 44, "Refresh rate")
     if not isinstance(config["fixtures"], list) or not config["fixtures"]:
         raise ValueError("A patch must contain fixtures")
-    occupied, names = set(), set()
-    par_index = 0
+    occupied, names = {}, set()
     for f in config["fixtures"]:
-        if f.get("kind") not in ("par", "scanner", "laser"):
-            raise ValueError("Unknown fixture profile")
+        kind = f.get("kind")
+        if kind not in profiles.PROFILES:
+            raise ValueError(f"Unknown fixture profile {kind!r}")
         name = f.get("name", "")
         if not isinstance(name, str) or not name.strip() or name in names:
             raise ValueError("Fixture names must be nonempty and unique")
         names.add(name)
-        count = {"par": 7, "scanner": 9, "laser": 16}[f["kind"]]
+        # Fill in anything an older or hand-edited patch is missing.
+        for key, value in profiles.PROFILES[kind]["fields"].items():
+            f.setdefault(key, copy.deepcopy(value))
+        f.pop("verified", None)
+        count = profiles.channels(kind)
         address = integer(f["address"], 1, 513 - count, name + " address")
-        slots = set(range(address, address + count))
-        if occupied & slots:
-            raise ValueError(f"{name}: overlapping DMX addresses")
-        occupied |= slots
-        if count == 7:
-            f.pop("verified", None)  # Accept patches saved before PAR verification was removed.
-        else:
-            f.setdefault("verified", False)
-        for key in ("enabled", "verified") if count != 7 else ("enabled",):
-            if type(f[key]) is not bool:
-                raise ValueError(f"{name}: {key} must be true or false")
+        for slot in range(address, address + count):
+            if slot in occupied:
+                raise ValueError(f"{name} (DMX {address}-{address + count - 1}) overlaps "
+                                 f"{occupied[slot]} at address {slot}")
+            occupied[slot] = name
+        if type(f.get("enabled")) is not bool:
+            raise ValueError(f"{name}: enabled must be true or false")
         number(f["trim"], 0, 1, name + " trim")
-        if count == 7:
-            f.setdefault("sample_x", 43.92 if par_index % 2 == 0 else 322.08)
-            f.setdefault("sample_y", 43.92 if par_index < 2 else 322.08)
+        role = profiles.role(kind)
+        if role == "color":
+            f.setdefault("sample_x", 183.0)
+            f.setdefault("sample_y", 183.0)
             number(f["sample_x"], 0, 100000, "Ceiling sample X")
             number(f["sample_y"], 0, 100000, "Ceiling sample Y")
-            par_index += 1
-        if count == 16:
+            for key in profiles.PROFILES[kind]["fields"]:
+                integer(f[key], 0, 255, f"{name} {key}")
+        elif role == "laser":
             for key in ("white", "red", "blue", "pink", "cyan", "yellow", "green"):
-                integer(f["color_"+key], 0, 69, name + " color " + key)
-            continue
-        keys = ("strobe_off", "manual", "speed_off") if count == 7 else (
-            "control", "dimmer_closed", "dimmer_open")
-        for key in keys:
-            integer(f[key], 0, 255, name + " " + key)
-        if count == 9:
+                integer(f["color_" + key], 0, 69, name + " color " + key)
+        else:
+            for key in ("control", "dimmer_closed", "dimmer_open"):
+                integer(f[key], 0, 255, name + " " + key)
             # Only neutral fan/default values; never expose reset/lamp/stand-alone ranges.
             integer(f["control"], 0, 10, name + " neutral control")
             for axis in ("pan", "tilt"):
@@ -102,6 +154,7 @@ def validate(config):
                     raise ValueError(f"{name}: invalid inversion")
     if not isinstance(config.get("scenes", {}), dict):
         raise ValueError("Scenes must be a mapping")
+    config.setdefault("scenes", {})
     return copy.deepcopy(config)
 
 

@@ -18,14 +18,8 @@ class Runtime:
         self.connected = backend == "preview"
         if settings is not None:
             self.engine.update(settings)
-        # A DMX packet is a contiguous prefix of the universe. Never transmit
-        # slots for an unverified scanner or laser, including zero-valued slots.
-        self.verification_limit = None
-        if backend != "preview":
-            blocked = (f for f in self.engine.config["fixtures"]
-                       if f["kind"] != "par" and not f["verified"])
-            self.verification_limit = min(blocked, key=lambda f: f["address"], default=None)
-        self.channel_limit = self.verification_limit["address"] - 1 if self.verification_limit else 512
+        # Every patched fixture gets output: always send the whole universe.
+        self.channel_limit = 512
         self.heartbeat = time.monotonic()
         self.frame = bytes(512)
         self.frames = 0

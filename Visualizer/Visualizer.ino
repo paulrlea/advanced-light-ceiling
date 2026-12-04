@@ -817,14 +817,23 @@ void handleLine(char *line) {
   else if (!strcmp(word, "dmx")) {
     // Polled, bounded ASCII reply; old clients and BND1 remain unchanged.
     const lc::Rgb c = show.cueColor();
-    float xy[8];
-    const int count = sscanf(rest, "%f %f %f %f %f %f %f %f", &xy[0], &xy[1], &xy[2], &xy[3],
-                             &xy[4], &xy[5], &xy[6], &xy[7]);
-    bool spatial = count == 8;
-    for (int i = 0; spatial && i < 8; ++i)
-      if (!std::isfinite(xy[i]) || xy[i] < 0 || xy[i] > 100000) spatial = false;
-    if (*rest && !spatial) { Serial.println("err dmx expects four finite XY pairs in cm"); return; }
-    char reply[384];
+    // Optional: up to kMaxDmxPoints XY sample points in cm (the room fixtures that follow the ceiling).
+    constexpr int kMaxDmxPoints = 12;
+    float xy[kMaxDmxPoints * 2];
+    int count = 0;
+    bool spatial = true;
+    for (const char* p = rest; *p;) {
+      char* end;
+      const float v = strtof(p, &end);
+      if (end == p) { spatial = false; break; }
+      if (count >= kMaxDmxPoints * 2 || !std::isfinite(v) || v < 0 || v > 100000) { spatial = false; break; }
+      xy[count++] = v;
+      p = end;
+      while (*p == ' ') ++p;
+    }
+    if (count == 0 || count % 2) spatial = false;
+    if (*rest && !spatial) { Serial.println("err dmx expects 1-12 finite XY pairs in cm"); return; }
+    char reply[512];
     int n = snprintf(reply, sizeof(reply),
       "# dmx %u %08lx %lu %lu %lu %.3f %.3f %.3f %.3f %.3f %u %u %.3f",
       spatial ? 2 : 1, (unsigned long)sessionId, (unsigned long)millis(),
@@ -832,7 +841,7 @@ void handleLine(char *line) {
       show.bassHitAge(), show.features().bass, c.r, c.g, c.b,
       show.effectIndex(), show.activePalette(), brightness);
     if (spatial) {
-      for (int i = 0; i < 4; ++i) {
+      for (int i = 0; i < count / 2; ++i) {
         const lc::Rgb sample = show.sampleColor(xy[i*2], xy[i*2+1]);
         n += snprintf(reply+n, sizeof(reply)-n, " %.3f %.3f %.3f", sample.r, sample.g, sample.b);
       }
@@ -865,7 +874,7 @@ bool handleKey(char ch) {
   return false;
 }
 
-char cmdLine[112];
+char cmdLine[256];  // room for `dmx` with up to 12 XY sample points
 uint8_t cmdLen = 0;
 
 void handleSerial() {

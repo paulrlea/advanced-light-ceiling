@@ -13,6 +13,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "Control"))
 from dmx.config import laser_fixture, default_config, validate, number
 from dmx.engine import Engine, SCENES, WHEEL, MOVEMENTS
+from dmx import profiles
 
 
 def fixture_key(fixture):
@@ -70,9 +71,16 @@ def hit_point(pose, pan, tilt, room, scanner=True):
 
 def decode(fixture, frame):
     offset = fixture["address"] - 1
-    values = frame[offset:offset+(7 if fixture["kind"] == "par" else 9)]
-    if fixture["kind"] == "par":
-        return values[0]/255, tuple(v/255 for v in values[1:4]), 0.5, 0.5
+    values = frame[offset:offset+profiles.channels(fixture["kind"])]
+    if profiles.is_color(fixture["kind"]):
+        layout = profiles.PROFILES[fixture["kind"]]["layout"]
+        v = {c: values[i]/255 for i, c in enumerate(layout)}
+        w = v.get("w", 0)
+        rgb = tuple(min(1, v[c]+w) for c in "rgb")
+        if "dim" in layout:
+            return v["dim"], rgb, 0.5, 0.5
+        peak = max(rgb)
+        return peak, (tuple(c/peak for c in rgb) if peak else rgb), 0.5, 0.5
     if fixture["kind"] == "laser":
         colors = (("white",(1,1,1)),("red",(1,0,0)),("blue",(0,0,1)),("pink",(1,0,1)),
                   ("cyan",(0,1,1)),("yellow",(1,1,0)),("green",(0,1,0)))
@@ -200,7 +208,7 @@ class MapCanvas(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor("#ffffff" if index == owner.selection.currentIndex() else "#7791a7"),
                                3 if index == owner.selection.currentIndex() else 1))
             p.setBrush(QtGui.QColor.fromRgbF(*(c*max(0.12, level) for c in rgb)))
-            if f["kind"] == "par":
+            if profiles.is_color(f["kind"]):
                 p.drawEllipse(pos, 9, 9)
             else:
                 p.drawRect(QtCore.QRectF(pos.x()-9, pos.y()-9, 18, 18))
@@ -371,8 +379,8 @@ class FixtureMap(QtWidgets.QWidget):
 
     def par_points(self):
         points = [(self.poses[fixture_key(f)]["x"], self.poses[fixture_key(f)]["y"])
-                  for f in self.config["fixtures"] if f["kind"] == "par"][:4]
-        return (points + [(self.room[0]/2, self.room[1]/2)]*4)[:4]
+                  for f in self.config["fixtures"] if profiles.is_color(f["kind"])][:12]
+        return points or [(self.room[0]/2, self.room[1]/2)]
 
     def refresh_fields(self, *_):
         pose = self.current_pose()
@@ -450,8 +458,11 @@ class FixtureMap(QtWidgets.QWidget):
                 # Keep geometry but suppress beams; never silently switch to a different show.
                 data = bytearray(self.frame)
                 for f in self.config["fixtures"]:
-                    data[f["address"]-1+(1 if f["kind"] == "scanner" else 0)] = (
-                        f["dimmer_closed"] if f["kind"] == "scanner" else 0)
+                    if f["kind"] == "scanner":
+                        data[f["address"]] = f["dimmer_closed"]
+                    else:
+                        start = f["address"]-1
+                        data[start:start+profiles.channels(f["kind"])] = bytes(profiles.channels(f["kind"]))
                 self.frame = bytes(data)
             self.status.setText("Panel DMX frames · " + ("stale — beams dark" if stale else "live preview · no hardware output"))
         else:

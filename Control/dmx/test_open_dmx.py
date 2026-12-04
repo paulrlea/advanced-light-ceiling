@@ -38,11 +38,9 @@ class OpenDmxTests(unittest.TestCase):
             adapter.close()
             port.close.assert_called_once()
 
-    def test_pars_start_and_reconnect_without_sending_unverified_scanner_slots(self):
+    def test_every_fixture_gets_output_and_reconnects(self):
         cfg = default_config()
-        scanner = cfg["fixtures"][4]
-        scanner["enabled"] = True
-        cfg["fixtures"][0]["verified"] = False  # Old saved patch.
+        cfg["fixtures"][0]["verified"] = False  # Old saved patch: the flag is dropped, not obeyed.
         with patch("dmx.open_dmx.OpenDmx") as factory:
             adapter = factory.return_value
             runtime = Runtime(cfg, "open-dmx", "test", settings={"follow": False})
@@ -56,34 +54,22 @@ class OpenDmxTests(unittest.TestCase):
                     time.sleep(.01)
                 self.fail("Expected DMX output state did not arrive")
 
-            def has_par_output():
-                return any(call.args[0][0] > 0 for call in adapter.send.call_args_list)
+            def has_output():
+                return any(call.args[0][0] > 0 and call.args[0][101] > 0
+                           for call in adapter.send.call_args_list)
 
             try:
-                wait_for(has_par_output)
+                wait_for(has_output)
                 self.assertTrue(runtime.snapshot()["enabled"])
                 self.assertNotIn("verified", runtime.engine.config["fixtures"][0])
-                self.assertEqual(runtime.snapshot()["positions"], {})
-                self.assertTrue(all(len(call.args[0]) == 100 for call in adapter.send.call_args_list))
+                # The whole universe goes out, so scanners at 101+ are on the cable too.
+                self.assertTrue(all(len(call.args[0]) == 512 for call in adapter.send.call_args_list))
 
                 adapter.send.side_effect = OSError("unplugged")
                 wait_for(lambda: not runtime.snapshot()["enabled"])
                 adapter.send.reset_mock(side_effect=True)
-                wait_for(has_par_output)
+                wait_for(has_output)
                 self.assertGreaterEqual(factory.call_count, 2)
-            finally:
-                runtime.close()
-
-        scanner["verified"] = True
-        with patch("dmx.open_dmx.OpenDmx") as factory:
-            runtime = Runtime(cfg, "open-dmx", "test", settings={"follow": False})
-            try:
-                deadline = time.monotonic() + 1
-                while not factory.return_value.send.called and time.monotonic() < deadline:
-                    time.sleep(.01)
-                frame = factory.return_value.send.call_args.args[0]
-                self.assertEqual(len(frame), 109)
-                self.assertGreater(frame[101], 0)
             finally:
                 runtime.close()
 
