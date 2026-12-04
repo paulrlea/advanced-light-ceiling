@@ -95,6 +95,15 @@ VBIAS = 3.3V ── RB1 10k ──┬── RB2 10k ── GND      (shared by b
 
 ## Toolchain setup (reproducing on a fresh Windows PC)
 
+**MIDI controller presets:** `Start-Control-Panel.cmd` lets you choose the original
+MPK mini MK III or the MPK mini IV before opening the panel. See
+[MK IV setup and wheel mappings](Control/MPK_MINI_IV.md). The command-line selector is
+`--controller mk3|mk4`; the default remains MK III.
+
+**Individual strip testing:** the simulator's **Strip troubleshooting** controls can
+light one physical strip at a time through **Drive the Teensy**, with red/green/blue/white
+and a separate modest test brightness. See [strip troubleshooting](sim/STRIP_TEST.md).
+
 ```powershell
 winget install --id ArduinoSA.CLI -e --source winget
 winget install --id Python.Python.3.12 -e --scope user
@@ -120,6 +129,20 @@ folder on PATH for the build, since g++ fails silently without its own DLLs.
   `libarm_cortexM7lfsp_math`) are all the sketches need; there are no external libraries.
 - **Python:** installs to `%LOCALAPPDATA%\Programs\Python\Python312`. A bare `python` in an old
   shell may hit the Microsoft Store stub instead.
+
+### Run the simulator on Windows
+
+Use a Windows Python environment separate from any Linux `.venv` copied with the project:
+
+```powershell
+py -3.12 -m venv .venv-windows
+.\.venv-windows\Scripts\python.exe -m pip install -r tools/windows-simulator-requirements.txt
+.\Start-Simulator.cmd
+```
+
+The simulator finds WinLibs installed by winget, or a portable compiler under
+`sim/build/winlibs/mingw64`. It builds the effects automatically. Start with synthetic audio;
+select **PC audio** in the source selector to visualize this PC's output.
 
 ### Build and flash
 
@@ -218,8 +241,8 @@ installed strips, so there is one firmware to flash and every PC tool above stil
 - **Booting:** dark until a panel speaks, or 1.5 s after power-on (2.5 s if a program has the port
   open but stays silent), then the saved state. `hello` reports `waiting 1` until then.
 - **Brightness:** 0.25 until a panel or the saved state sets it.
-- **Power limit:** a frame whose estimated draw is over 160 W (the simulator's estimate,
-  0.3 W per LED at full white, against the 200 W supply) is scaled down to it. `i` counts those
+- **Power limit:** a frame whose estimated draw is over 230 W (the simulator's estimate,
+  0.3 W per LED at full white, against the installed 230 W supply) is scaled down to it. `i` counts those
   frames. The estimate comes from a strip listing; measure the real draw before trusting it.
 - **Pin 32** is driven low: it enables the level shifters on the controller PCB and does nothing
   without it.
@@ -748,7 +771,7 @@ that stream, so the window renders the same effect from the same bands and mirro
   - **Power:** about 180 W / 15 A at full white per installation, assuming 0.3 W per LED.
 - **LED output firmware:** done 2026-10-05, in the Visualizer sketch
   ([LED output](#led-output-the-ceiling-firmware)). Still to check on the ceiling: the Wiring test
-  orientation, the real current draw against the 160 W estimate limit, and whether the slower
+  orientation, the real current draw against the 230 W estimate limit, and whether the slower
   effects (Sparkle at 172 LED frames/s) look any different from the simulator's 258/s.
 - **Effect design next steps:** make Sparkle's bursts cheaper before going past ~900 LEDs; layering/blending effects; transitions and playlists; pause/slow-motion and clip export.
 - **Simulator next steps:** a uniformity readout in the stats, viewing-distance blur, voltage

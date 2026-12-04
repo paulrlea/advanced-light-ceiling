@@ -1,0 +1,6 @@
+# Qt Core, GUI and Widgets are sufficient; the simulator does not use WebEngine.
+pyserial
+numpy
+pyqtgraph
+PySide6-Essentials
+PyAudioWPatch

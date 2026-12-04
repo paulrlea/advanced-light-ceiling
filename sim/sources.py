@@ -10,6 +10,7 @@ returns the frame at time t, for tools that render lock-step.
 
 import collections
 import pathlib
+import shutil
 import sys
 import threading
 import time
@@ -217,15 +218,35 @@ class _DefaultOutput:
 
 
 class PcAudioSource(_QueuedSource):
-    """The PC's own audio output (WASAPI loopback of the default output device), run through
-    dsp.BandProcessor: a reference for what the Teensy should see, not ground truth.
+    """Capture the PC's own output through dsp.BandProcessor.
 
-    It follows the default device: switching output in Windows (speakers, wired or Bluetooth
-    headphones) reopens the loopback on the new device within about a second."""
+    Windows uses WASAPI loopback and follows default output device changes.
+    Linux uses PipeWire's pw-record on the default sink's monitor source.
+    """
 
     WATCH_S = 1.0
 
     def __init__(self):
+        from dsp import BandProcessor
+
+        self._platform = sys.platform
+        self._process = None
+        self._pa = None
+        self._stream = None
+
+        self._lock = threading.Lock()
+        self._buffer = None
+        self._pending = np.zeros((2, 0), np.float32)
+        self._latest = (np.zeros(NUM_BANDS, np.float32), np.zeros(NUM_BANDS, np.float32), -40.0)
+        self._init_queue()
+        self._last_audio = time.perf_counter()
+
+        if sys.platform.startswith("linux"):
+            self._init_pipewire(BandProcessor)
+        else:
+            self._init_wasapi(BandProcessor)
+
+    def _init_wasapi(self, BandProcessor):
         import pyaudiowpatch as pyaudio  # imported here so the simulator runs without it
 
         self._pyaudio = pyaudio
@@ -273,7 +294,7 @@ class PcAudioSource(_QueuedSource):
                 self._last_audio = time.perf_counter()
             self._stream = self._pa.open(format=self._pyaudio.paFloat32, channels=self.channels, rate=rate,
                                          input=True, input_device_index=device["index"],
-                                         frames_per_buffer=self.processor.hop, stream_callback=self._callback)
+                                         frames_per_buffer=self.processor.hop, stream_callback=self._callback_wasapi)
         except Exception:
             self._close_stream()
             raise
@@ -321,7 +342,115 @@ class PcAudioSource(_QueuedSource):
             except Exception as e:  # e.g. no output device for a moment; try again next tick
                 self.name = f"PC audio: no device ({e})"
 
-    def _callback(self, in_data, frame_count, time_info, status):
+    def _init_pipewire(self, BandProcessor):
+        """Start pw-record on the PipeWire monitor for the default sink."""
+        import subprocess
+
+        pw_record = shutil.which("pw-record")
+        pactl = shutil.which("pactl")
+        if not pw_record:
+            raise RuntimeError(
+                "PipeWire PC-audio capture requires 'pw-record', but it was not found. "
+                "On Fedora install pipewire-utils (dnf install pipewire-utils)."
+            )
+        if not pactl:
+            raise RuntimeError(
+                "Could not find 'pactl' to locate the default PipeWire sink monitor. "
+                "On Fedora install pulseaudio-utils (dnf install pulseaudio-utils)."
+            )
+
+        try:
+            sink = subprocess.check_output(
+                [pactl, "get-default-sink"], text=True, stderr=subprocess.STDOUT
+            ).strip()
+            sources = subprocess.check_output(
+                [pactl, "list", "short", "sources"], text=True, stderr=subprocess.STDOUT
+            )
+        except (subprocess.CalledProcessError, OSError) as exc:
+            raise RuntimeError(f"Could not query PipeWire/PulseAudio sources: {exc}") from exc
+
+        # pactl's short-source output is:
+        #   numeric-id  source-name  driver  state  ...
+        monitor_name = sink + ".monitor"
+        monitor_id = None
+        for line in sources.splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[1] == monitor_name:
+                monitor_id = fields[0]
+                break
+
+        if monitor_id is None:
+            # Some PipeWire setups expose the monitor under a slightly different
+            # name.  Fall back to a source whose name ends in .monitor and whose
+            # name contains the default sink name.
+            for line in sources.splitlines():
+                fields = line.split()
+                if len(fields) >= 2 and fields[1].endswith(".monitor") and sink in fields[1]:
+                    monitor_id = fields[0]
+                    monitor_name = fields[1]
+                    break
+
+        if monitor_id is None:
+            raise RuntimeError(
+                f"Could not find the PipeWire monitor source for default sink '{sink}'. "
+                "Run 'pactl list short sources' to inspect available monitor sources."
+            )
+
+        # Keep this fixed at the native PipeWire-friendly rate used by the
+        # simulator's DSP. pw-record writes raw little-endian float32 to stdout.
+        rate = 48000
+        self.channels = 2
+        self.device_name = monitor_name
+        self.processor = BandProcessor(rate)
+        self.name = f"PC audio: {monitor_name}"
+        self._buffer = np.zeros((2, self.processor.n), np.float32)
+
+        cmd = [
+            pw_record,
+            "--target", str(monitor_id),
+            "--rate", str(rate),
+            "--channels", "2",
+            "--format", "f32",
+            "-"
+        ]
+        try:
+            self._process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+            )
+        except OSError as exc:
+            raise RuntimeError(f"Could not start pw-record: {exc}") from exc
+
+        threading.Thread(target=self._pipewire_reader, daemon=True, name="pc-audio-pipewire").start()
+
+    def _pipewire_reader(self):
+        """Read raw float32 stereo samples from pw-record."""
+        bytes_per_frame = 2 * 4
+        read_frames = max(1024, self.processor.hop * 4)
+        read_bytes = read_frames * bytes_per_frame
+        try:
+            while self._process is not None and self._process.poll() is None:
+                data = self._process.stdout.read(read_bytes)
+                if not data:
+                    break
+                usable = len(data) - (len(data) % bytes_per_frame)
+                if usable == 0:
+                    continue
+                samples = np.frombuffer(data[:usable], dtype="<f4")
+                samples = samples.reshape(-1, 2)
+                # A malformed/invalid PipeWire sample must not poison the DSP
+                # state. Treat non-finite capture samples as silence.
+                if not np.isfinite(samples).all():
+                    samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0)
+                with self._lock:
+                    self._consume(samples.T)
+                    self._last_audio = time.perf_counter()
+        except (OSError, ValueError):
+            pass
+
+    def _callback_wasapi(self, in_data, frame_count, time_info, status):
         samples = np.frombuffer(in_data, np.float32).reshape(-1, self.channels)
         stereo = samples[:, :2].T if self.channels >= 2 else np.vstack([samples[:, 0]] * 2)
         with self._lock:
@@ -340,8 +469,8 @@ class PcAudioSource(_QueuedSource):
             self._queue.append((*self._latest, self.processor.dt, self.processor.vocal.copy()))
 
     def new_frames(self, t):
-        # WASAPI loopback delivers nothing while no app is playing (or while the device is being
-        # switched); feed silence so bars decay.
+        # Loopback/monitor capture may deliver nothing while no app is playing;
+        # feed silence so bars decay rather than freezing.
         with self._lock:
             idle = time.perf_counter() - self._last_audio
             if idle > 3 * self.processor.dt:
@@ -351,9 +480,19 @@ class PcAudioSource(_QueuedSource):
             return super().new_frames(t)
 
     def close(self):
-        self._stop.set()
-        with self._switch:
-            self._close_stream()
+        if not self._platform.startswith("linux"):
+            self._stop.set()
+            with self._switch:
+                self._close_stream()
+        if self._process is not None:
+            import subprocess
+
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+            self._process = None
 
 
 class RecordingSource(_ClockedSource):

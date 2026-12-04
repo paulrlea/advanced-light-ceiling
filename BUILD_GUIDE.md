@@ -136,7 +136,7 @@ Things to check in `Visualizer/Visualizer.ino` before flashing your build:
 | `LED_PINS` | `{26, 27, 25, 24, 28}`, outputs right to left looking up | Your outputs go to different pins or positions |
 | `WS2811_RGB` in the `OctoWS2811` setup | RGB | Your strips are GRB (LED_Test mode 0 shows red, green, blue in order when it's right) |
 | `g.serpentine` in `ceilingGrid()` | `false` (Option A) | You wired Option B: set `true`, and `"serpentine": true` in `sim/layouts/default.json` |
-| `POWER_LIMIT_W` | 160 W | Your supply isn't 200 W. Keep it about 20% under the supply rating |
+| `POWER_LIMIT_W` | 230 W | Set for the installed supply. The 600 LEDs are estimated at 180 W at full white |
 
 ## First light
 

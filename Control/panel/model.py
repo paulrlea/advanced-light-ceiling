@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 
 import labels
-from midi_in import Joy, Key, Knob, Pad
+from midi_in import Joy, Key, Knob, Pad, Disconnected
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "Control" / "effect_catalog.json"
@@ -302,7 +302,17 @@ class Model:
 
     # -- events -----------------------------------------------------------------------
     def apply(self, event):
-        if isinstance(event, Knob):
+        if isinstance(event, Disconnected):
+            self._strobe(False)
+            self._trigger(False)
+            self.pads_down.clear()
+            self._pad_down_at.clear()
+            self._chord_pads.clear()
+            self.exit_since = None
+            for direction in self.joy:
+                self._joystick(Joy(direction, 0.0))
+            self._emit("pads")
+        elif isinstance(event, Knob):
             self._knob(event)
         elif isinstance(event, Pad):
             self._pad(event)

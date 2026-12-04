@@ -4,6 +4,33 @@
 
 namespace lc {
 
+Rgb Show::sampleColor(float xCm, float yCm) const {
+  // Four nearest physical LEDs, independent of strip wiring order. Read the
+  // rendered linear colors before master brightness, not the palette swatch.
+  float distance[4] = {1e30f, 1e30f, 1e30f, 1e30f};
+  size_t nearest[4] = {};
+  for (size_t i = 0; i < layout_.size(); ++i) {
+    const float dx = layout_[i].x - xCm, dy = layout_[i].y - yCm;
+    const float d = dx*dx + dy*dy;
+    for (int j = 0; j < 4; ++j) {
+      if (d < distance[j]) {
+        for (int k = 3; k > j; --k) { distance[k] = distance[k-1]; nearest[k] = nearest[k-1]; }
+        distance[j] = d; nearest[j] = i;
+        break;
+      }
+    }
+  }
+  Rgb result{0, 0, 0};
+  float total = 0;
+  for (int j = 0; j < 4 && distance[j] < 1e30f; ++j) {
+    const float weight = 1.0f / (1.0f + distance[j]);
+    result += colors_[nearest[j]] * weight;
+    total += weight;
+  }
+  if (total > 0) result = result * (1.0f / total);
+  return {clamp01(result.r), clamp01(result.g), clamp01(result.b)};
+}
+
 bool Show::setGrid(const GridConfig& config) {
   if (!layout_.buildGrid(config)) {
     colors_.clear();
@@ -90,6 +117,8 @@ void Show::setTrigger(bool down, float velocity) {
 void Show::pushAudio(const AudioFrame& audio, float dtS) {
   audio_ = audio;
   const AudioFeatures& f = analyzer_.update(audio, dtS);
+  ++audioSequence_;
+  if (f.bassHit) ++bassHitCount_;
   if (f.onset) {
     pendingOnset_ = true;
     pendingOnsetStrength_ = maxf(pendingOnsetStrength_, f.onsetStrength);

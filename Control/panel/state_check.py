@@ -124,8 +124,10 @@ def main():
     check("recorded the session id", bool(first_session), str(first_session))
 
     # The show runs: someone turns a knob on the panel.
-    model.setting("threshold").value = 0.8
-    link.set("fx.threshold", 0.8)
+    # Bass ripple now caps threshold at 0.5; use a distinct, valid value so this
+    # checks restoration rather than failing on the engine's correct clamping.
+    model.setting("threshold").value = 0.3
+    link.set("fx.threshold", 0.3)
     time.sleep(0.6)
 
     print("\nthe ceiling restarts mid-show as Pulse: the panel has been up longer, so it resends its own")
@@ -141,7 +143,7 @@ def main():
     check("the restarted ceiling is back on the panel's effect", restored,
           ask("state")["values"].get("selected", "?"))
     check("and back on the panel's value (not its own 0.9)",
-          wait_for(lambda: abs(ask("state")["values"].get("fx.threshold", -1) - 0.8) < 1e-3, 15),
+          wait_for(lambda: abs(ask("state")["values"].get("fx.threshold", -1) - 0.3) < 1e-3, 15),
           f"ceiling fx.threshold {ask('state')['values'].get('fx.threshold')}")
 
     print("\na panel whose catalog no longer matches the ceiling")

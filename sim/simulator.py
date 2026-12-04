@@ -36,6 +36,8 @@ import native
 import presets
 import sources
 from render import SurfaceRenderer
+from fixtures import FixtureMap
+from strip_test import StripTester
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RECORDINGS = ROOT / "recordings"
@@ -183,7 +185,10 @@ class Simulator(QtWidgets.QMainWindow):
         self.ceiling_push_first = bool(args.effect)
 
         self.analyzer_overrides = list(getattr(args, "analyzer", None) or [])
+        self.fixture_map_path = getattr(args, "fixture_map", None)
         self._build_ui()
+        if getattr(args, "fixtures", False):
+            self.views.setCurrentIndex(1)
         self._load_layout_into_form()
         self._first_build()
         if getattr(args, "teensy", False):
@@ -234,6 +239,25 @@ class Simulator(QtWidgets.QMainWindow):
                 self._end_boot_wait("a panel took over")
 
     def _dispatch(self, word, rest):
+        if word == "dmxpreview":
+            if not rest:
+                source = "panel" if self.fixture_map.remote_mode else "local"
+                return f"# dmxpreview 1 {source} {self.fixture_map.frame.hex()}"
+            try:
+                self.fixture_map.receive(rest)
+            except (ValueError, KeyError, TypeError) as exc:
+                return f"err dmxpreview {exc}"
+            return "ok dmxpreview"
+        if word == "dmx":
+            seq, hits, age, bass, r, g, b = self.engine.dmx_cue()
+            color = self.engine.color()
+            # Process identity changes on restart; monotonic milliseconds wrap like firmware.
+            stamp = int(time.monotonic() * 1000) & 0xffffffff
+            samples = self.engine.sample_colors(self.fixture_map.par_points())
+            spatial = " ".join(f"{value:.3f}" for rgb in samples for value in rgb)
+            return (f"# dmx 2 sim-{id(self):x} {stamp} {seq} {hits} "
+                    f"{age:.3f} {bass:.3f} {r:.3f} {g:.3f} {b:.3f} "
+                    f"{self.effect_combo.currentIndex()} {color['active']} {self.brightness.value()/100:.3f} {spatial}")
         if word == "ping":
             return "ok"
         if word == "list":
@@ -426,6 +450,7 @@ class Simulator(QtWidgets.QMainWindow):
 
     # ---------------------------------------------------------------- the Teensy (ceiling_link)
     def _set_ceiling(self, on):
+        self.strip_tester.stop()
         if on and self.ceiling is None:
             if isinstance(self.source, sources.TeensySource):  # it holds the port the link needs
                 self.source.close()
@@ -453,6 +478,26 @@ class Simulator(QtWidgets.QMainWindow):
             text = self.ceiling.status + (f"\n{self.ceiling_note}" if self.ceiling_note else "")
         if self.ceiling_status.text() != text:
             self.ceiling_status.setText(text)
+
+    def _send_strip_test(self, command):
+        if self.ceiling is None:
+            return True, "Preview only · enable Drive the Teensy for real strips"
+        if command == "striptest off":
+            self.ceiling.command(command)
+            return True, "Off · normal effect"
+        info = (self.ceiling.device or {}).get("info", {})
+        if not self.ceiling.connected or not info:
+            return False, "Wait for the Teensy connection, then start the test"
+        if info.get("striptest") != "1":
+            return False, "Teensy firmware needs the strip-test update"
+        expected = {"strips": int(self.layout["strip_count"]),
+                    "leds_per_strip": layouts.leds_per_strip(self.layout),
+                    "outputs": int(self.layout["outputs"]),
+                    "reverse_strips": int(bool(self.layout.get("reverse_strips", False)))}
+        if any(str(value) != str(info.get(key)) for key, value in expected.items()):
+            return False, "Simulator layout differs from the Teensy; use the matching ceiling layout"
+        self.ceiling.command(command)
+        return True, f"Testing {self.strip_tester.strip.currentText()} · other strips dark"
 
     def _forwarding(self):
         return self.ceiling is not None and self.mirror_pause == 0
@@ -484,6 +529,9 @@ class Simulator(QtWidgets.QMainWindow):
             if event[0] == "sync":
                 self._ceiling_synced(event[1])
             elif event[0] == "error":
+                if event[1].startswith("err striptest"):
+                    self.strip_tester.stop()
+                    self.strip_tester.status.setText(event[1])
                 self.statusBar().showMessage(f"Teensy: {event[1]}", 6000)
                 print(f"teensy: {event[1]}", flush=True)
         self._show_ceiling_status()
@@ -498,6 +546,8 @@ class Simulator(QtWidgets.QMainWindow):
         """
         info = snapshot.get("info", {})
         restarted = self.ceiling_session is not None and info.get("session") != self.ceiling_session
+        if restarted:
+            self.strip_tester.stop()
         first = self.ceiling_session is None
         self.ceiling_session = info.get("session")
         teensy_up = float(info.get("uptime") or 0)
@@ -597,7 +647,11 @@ class Simulator(QtWidgets.QMainWindow):
         self.strip_lines = pg.PlotDataItem(pen=pg.mkPen("#ffffff30", width=1), connect="pairs")
         self.plot.addItem(self.room_outline)
         self.plot.addItem(self.strip_lines)
-        splitter.addWidget(self.plot)
+        self.views = QtWidgets.QTabWidget()
+        self.views.addTab(self.plot, "LED ceiling")
+        self.fixture_map = FixtureMap(self.layout["room_cm"], self.fixture_map_path)
+        self.views.addTab(self.fixture_map, "Room fixtures")
+        splitter.addWidget(self.views)
 
         panel = QtWidgets.QWidget()
         col = QtWidgets.QVBoxLayout(panel)
@@ -648,6 +702,8 @@ class Simulator(QtWidgets.QMainWindow):
         form.addRow(self.ceiling_check)
         form.addRow(self.ceiling_status)
         form.addRow(ceiling_buttons)
+        self.strip_tester = StripTester(lambda: self.layout, self._send_strip_test)
+        col.addWidget(self.strip_tester)
 
         # PC audio processing (only shown for the PC audio source)
         self.dsp_box, self.dsp_form = self._group(col, "PC audio processing (numpy port of the Visualizer chain)")
@@ -949,6 +1005,7 @@ class Simulator(QtWidgets.QMainWindow):
     def apply_layout(self):
         if not self.engine:
             return
+        self.strip_tester.reload_layout()
         lay = self.layout
         try:
             self.led_count = self.engine.set_grid(layouts.grid_config(lay))
@@ -1366,6 +1423,7 @@ class Simulator(QtWidgets.QMainWindow):
             return
         self.led_frames += steps
         rgb = total / steps  # the screen can't show every LED frame; show what the eye would average
+        rgb = self.strip_tester.preview(rgb)
         if self.waiting_for_panel:
             waited = now - (self.ready_at or now)
             # A connected but silent panel is about to speak; lighting up now would only be
@@ -1388,6 +1446,7 @@ class Simulator(QtWidgets.QMainWindow):
         img = self.renderer.render(rgb, self.exposure_value)
         self.image.setImage(img, autoLevels=False, levels=(0, 255))
         self.image.setRect(QtCore.QRectF(*self.renderer.rect))
+        self.fixture_map.advance(self._dispatch("dmx", ""), img, self.renderer.rect, lay["room_cm"])
 
         if self.frames % 3 == 0:
             self._update_features(self.last_features, now)
@@ -1402,26 +1461,31 @@ class Simulator(QtWidgets.QMainWindow):
             self._update_stats(watts, line_amps)
 
     def _update_features(self, f, now):
+        def finite(value, fallback=0.0):
+            """Keep a bad native/audio feature from taking down the UI."""
+            return float(value) if np.isfinite(value) else fallback
+
         def bar(value, width=20):
+            value = finite(value)
             filled = int(round(np.clip(value, 0, 1) * width))
             return "#" * filled + "." * (width - filled)
 
         def rise(value):
-            return f"{value:+.2f}"
+            return f"{finite(value):+.2f}"
 
         onset_lit = now - self.onset_flash < 0.15
         bass_lit = now - self.bass_flash < 0.15
         self.features_label.setText("\n".join([
-            f"level   {bar(f['level'])} {f['level']:.2f}",
-            f"bass    {bar(f['bass'])} {f['bass']:.2f}  rise {rise(f['bass_rise'])}",
-            f"mid     {bar(f['mid'])} {f['mid']:.2f}  rise {rise(f['mid_rise'])}",
-            f"treble  {bar(f['treble'])} {f['treble']:.2f}  rise {rise(f['treble_rise'])}",
-            f"flux    {bar(f['total_flux'] * 5)} {f['total_flux']:.3f}",
-            f"onset     {'[HIT]' if onset_lit else '[   ]'}  {f['seconds_since_onset']:.2f} s ago",
-            f"bass hit  {'[HIT]' if bass_lit else '[   ]'}  {f['seconds_since_bass_hit']:.2f} s ago",
-            f"kick    {bar(f['kick_prob'])} {f['kick_prob']:.2f}  {f['seconds_since_kick_hit']:.2f} s ago",
-            f"snare   {bar(f['snare_prob'])} {f['snare_prob']:.2f}  {f['seconds_since_snare_hit']:.2f} s ago",
-            f"hat     {bar(f['hat_prob'])} {f['hat_prob']:.2f}  {f['seconds_since_hat_hit']:.2f} s ago",
+            f"level   {bar(f['level'])} {finite(f['level']):.2f}",
+            f"bass    {bar(f['bass'])} {finite(f['bass']):.2f}  rise {rise(f['bass_rise'])}",
+            f"mid     {bar(f['mid'])} {finite(f['mid']):.2f}  rise {rise(f['mid_rise'])}",
+            f"treble  {bar(f['treble'])} {finite(f['treble']):.2f}  rise {rise(f['treble_rise'])}",
+            f"flux    {bar(finite(f['total_flux']) * 5)} {finite(f['total_flux']):.3f}",
+            f"onset     {'[HIT]' if onset_lit else '[   ]'}  {finite(f['seconds_since_onset']):.2f} s ago",
+            f"bass hit  {'[HIT]' if bass_lit else '[   ]'}  {finite(f['seconds_since_bass_hit']):.2f} s ago",
+            f"kick    {bar(f['kick_prob'])} {finite(f['kick_prob']):.2f}  {finite(f['seconds_since_kick_hit']):.2f} s ago",
+            f"snare   {bar(f['snare_prob'])} {finite(f['snare_prob']):.2f}  {finite(f['seconds_since_snare_hit']):.2f} s ago",
+            f"hat     {bar(f['hat_prob'])} {finite(f['hat_prob']):.2f}  {finite(f['seconds_since_hat_hit']):.2f} s ago",
         ]))
 
     def _update_stats(self, watts, line_amps):
@@ -1473,6 +1537,7 @@ class Simulator(QtWidgets.QMainWindow):
         self.stats.setText("\n".join(lines))
 
     def closeEvent(self, event):
+        self.strip_tester.stop()
         self.frame_timer.stop()
         if self.control is not None:
             self.control.close()
@@ -1503,6 +1568,8 @@ def main():
                     help="with --teensy: the serial port (default: the first Teensy found)")
     ap.add_argument("--duration", type=float, help="close after this many seconds")
     ap.add_argument("--screenshot", help="save a PNG of the window just before closing (needs --duration)")
+    ap.add_argument("--fixtures", action="store_true", help="open the room fixture map tab")
+    ap.add_argument("--fixture-map", help="fixture placement JSON (default: ~/.lightceiling/fixture-map.json)")
     ap.add_argument("--control-port", type=int, default=0, metavar="PORT",
                     help="accept control-panel commands on this TCP port (see sim/control_server.py)")
     ap.add_argument("--control-wait", type=float, default=BOOT_WAIT_S, metavar="SECONDS",

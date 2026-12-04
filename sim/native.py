@@ -20,7 +20,7 @@ CAPI = SIM_DIR / "native" / "lc_capi.cpp"
 SURFACE = SIM_DIR / "native" / "surface.cpp"  # simulator-only image drawing (render.py)
 BUILD_DIR = SIM_DIR / "build"
 
-API_VERSION = 9
+API_VERSION = 11
 FEATURE_NAMES = ("level", "bass", "mid", "treble", "bass_rise", "mid_rise", "treble_rise", "total_flux",
                  "onset", "onset_strength", "seconds_since_onset", "bass_hit", "seconds_since_bass_hit",
                  "kick_prob", "snare_prob", "hat_prob", "kick_hit", "snare_hit", "hat_hit",
@@ -36,11 +36,14 @@ def find_gpp():
     exe = shutil.which("g++")
     if exe:
         return exe
-    packages = pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
-    for candidate in packages.glob("BrechtSanders.WinLibs*/mingw64/bin/g++.exe"):
-        return str(candidate)
+    if os.name == "nt":
+        portable = BUILD_DIR / "winlibs" / "mingw64" / "bin" / "g++.exe"
+        if portable.is_file():
+            return str(portable)
+        packages = pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+        for candidate in packages.glob("BrechtSanders.WinLibs*/mingw64/bin/g++.exe"):
+            return str(candidate)
     return None
-
 
 def watched_files():
     return [CAPI, SURFACE, *EFFECTS_SRC.rglob("*.cpp"), *EFFECTS_SRC.rglob("*.h")]
@@ -56,10 +59,12 @@ def build():
     if not gpp:
         raise BuildError("g++ not found. Install WinLibs: winget install BrechtSanders.WinLibs.POSIX.UCRT")
     BUILD_DIR.mkdir(exist_ok=True)
-    out = BUILD_DIR / f"lc_effects_{time.time_ns()}.dll"
+    suffix = ".dll" if os.name == "nt" else ".so"
+    out = BUILD_DIR / f"lc_effects_{time.time_ns()}{suffix}"
     sources = [CAPI, SURFACE, *sorted(EFFECTS_SRC.rglob("*.cpp"))]
-    cmd = [gpp, "-std=c++17", "-O2", "-Wall", "-Wextra", "-shared", "-static",
-           "-I", str(EFFECTS_SRC), *map(str, sources), "-o", str(out)]
+    link_flag = "-static" if os.name == "nt" else "-fPIC"
+    cmd = [gpp, "-std=c++17", "-O2", "-Wall", "-Wextra", "-shared", link_flag,
+       "-I", str(EFFECTS_SRC), *map(str, sources), "-o", str(out)]
     env = dict(os.environ)
     env["PATH"] = str(pathlib.Path(gpp).parent) + os.pathsep + env.get("PATH", "")  # g++ needs its own DLLs
     result = subprocess.run(cmd, capture_output=True, text=True, env=env)
@@ -72,7 +77,8 @@ def build():
 
 def remove_stale_builds(keep=()):
     keep = {pathlib.Path(p).resolve() for p in keep}
-    for dll in BUILD_DIR.glob("lc_effects_*.dll"):
+    suffix = ".dll" if os.name == "nt" else ".so"
+    for dll in BUILD_DIR.glob(f"lc_effects_*{suffix}"):
         if dll.resolve() not in keep:
             try:
                 dll.unlink()
@@ -117,6 +123,10 @@ class Engine:
         lib.lc_render_frame.restype = i
         lib.lc_features.argtypes = [p(f), i]
         lib.lc_features.restype = i
+        lib.lc_dmx_cue.argtypes = [p(ctypes.c_uint), p(f)]
+        lib.lc_dmx_cue.restype = None
+        lib.lc_sample_colors.argtypes = [p(f), p(f), i]
+        lib.lc_sample_colors.restype = None
         lib.lc_set_strobe.argtypes = [i]
         lib.lc_set_strobe_bpm.argtypes = [f]
         lib.lc_set_strobe_bpm.restype = f
@@ -156,9 +166,10 @@ class Engine:
         self._strobe = np.zeros(5, np.float32)
 
     def close(self):
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
-        kernel32.FreeLibrary(self._lib._handle)
+        if os.name == "nt" and self._lib is not None:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
+            kernel32.FreeLibrary(self._lib._handle)
         self._lib = None
         try:
             self.path.unlink()
@@ -318,6 +329,18 @@ class Engine:
         """Audio features from the last render, as a dict (see lc::AudioFeatures)."""
         self._lib.lc_features(_ptr(self._features, ctypes.c_float), len(self._features))
         return dict(zip(FEATURE_NAMES, self._features.tolist()))
+
+    def dmx_cue(self):
+        counters = (ctypes.c_uint * 2)()
+        values = (ctypes.c_float * 5)()
+        self._lib.lc_dmx_cue(counters, values)
+        return list(counters) + list(values)
+
+    def sample_colors(self, points):
+        xy = np.ascontiguousarray(points, dtype=np.float32).reshape(-1, 2)
+        rgb = np.empty((len(xy), 3), dtype=np.float32)
+        self._lib.lc_sample_colors(_ptr(xy, ctypes.c_float), _ptr(rgb, ctypes.c_float), len(xy))
+        return rgb.tolist()
 
 
 def _ptr(array, ctype):

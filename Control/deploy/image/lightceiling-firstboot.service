@@ -1,0 +1,12 @@
+[Unit]
+Description=Initialize LightCeiling device identity
+Before=ssh.service lightceiling-panel.service
+ConditionPathExists=!/var/lib/lightceiling/firstboot-complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lightceiling-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

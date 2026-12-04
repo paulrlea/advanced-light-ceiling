@@ -20,6 +20,26 @@ READ_TIMEOUT_S = 0.005
 TEENSY_VID = 0x16C0
 
 
+def _poll_dmx(link):
+    """Optional bounded polling: no cue traffic for existing panel clients."""
+    now = time.monotonic()
+    if getattr(link, "on_dmx", None) is not None and now >= getattr(link, "_dmx_due", 0):
+        points = getattr(link, "dmx_points", None) if link.name == "teensy" else None
+        command = "dmx" + (" " + " ".join(f"{v:.1f}" for point in points for v in point) if points else "")
+        link.outbox.command(command)
+        link._dmx_due = now + 0.5  # at most one outstanding; retry if a reply was dropped
+
+
+def _dmx_reply(link, reply):
+    if reply.startswith("# dmx "):
+        link._dmx_due = time.monotonic() + 0.025
+        callback = getattr(link, "on_dmx", None)
+        if callback is not None:
+            callback(reply)
+        return True
+    return False
+
+
 def _report(link, reply):
     """`# report <setting> <value>`: a value the device changed by itself (see control_server)."""
     words = reply.split()
@@ -109,12 +129,22 @@ class Outbox:
         with self._lock:
             self._order.append(("cmd", text))
 
+    def latest_command(self, key, text):
+        """Coalesce replaceable preview snapshots while retaining command order."""
+        key = ("latest", key)
+        with self._lock:
+            if key not in self._values:
+                self._order.append(("latest", key))
+            self._values[key] = text
+
     def take(self):
         with self._lock:
             lines = []
             for kind, item in self._order:
                 if kind == "set":
                     lines.append(f"set {item} {self._values[item]:g}")
+                elif kind == "latest":
+                    lines.append(self._values[item])
                 else:
                     lines.append(item)
             self._values.clear()
@@ -225,6 +255,8 @@ class TeensyLink:
         self.outbox.command("state")
 
     def _handle_reply(self, reply):
+        if _dmx_reply(self, reply):
+            return
         self.replies.append(reply)
         del self.replies[:-50]
         if reply.startswith("# report"):
@@ -237,9 +269,13 @@ class TeensyLink:
             _announce(self, self.device)
 
     def _run(self):
+        buffer = b""
         while not self._stop.is_set():
-            if not self.connected and not self._reopen():
-                continue
+            if not self.connected:
+                buffer = b""
+                if not self._reopen():
+                    continue
+            _poll_dmx(self)
             for line in self.outbox.take():
                 try:
                     self.serial.write((line + "\n").encode())
@@ -249,9 +285,14 @@ class TeensyLink:
                     break
             try:
                 while self.connected and self.serial.in_waiting:
-                    reply = self.serial.readline().decode(errors="replace").strip()
-                    if reply:
-                        self._handle_reply(reply)
+                    buffer += self.serial.read(self.serial.in_waiting)
+                    while b"\n" in buffer:
+                        raw, _, buffer = buffer.partition(b"\n")
+                        reply = raw.decode(errors="replace").strip()
+                        if reply:
+                            self._handle_reply(reply)
+                    if len(buffer) > 16384:
+                        buffer = b""  # malformed/binary stream must not grow indefinitely
             except OSError as e:
                 self._drop(f"serial error: {e}")
             time.sleep(self._interval)
@@ -313,6 +354,16 @@ class SimLink:
 
     name = "sim"
 
+    def send_fixture_preview(self, frame, config):
+        """Simulator-only visual bridge; never forwarded to the Teensy."""
+        if not self.connected:
+            return
+        import json
+        patch = {key: config[key] for key in ("version", "universe", "hz", "fixtures")}
+        patch["scenes"] = {}
+        payload = json.dumps(dict(frame=list(frame), config=patch), separators=(",", ":"))
+        self.outbox.latest_command("fixtures", "dmxpreview " + payload)
+
     def __init__(self, host="127.0.0.1", port=5051, send_hz=SEND_HZ):
         import socket
         self.address = (host, port)
@@ -361,6 +412,8 @@ class SimLink:
         self.outbox.command("state")
 
     def _handle_reply(self, reply):
+        if _dmx_reply(self, reply):
+            return
         self.replies.append(reply)
         del self.replies[:-50]
         if reply.startswith("# report"):
@@ -377,6 +430,7 @@ class SimLink:
         while not self._stop.is_set():
             if not self.connected and not self._reconnect():
                 continue
+            _poll_dmx(self)
             for line in self.outbox.take():
                 try:
                     self.socket.sendall((line + "\n").encode())

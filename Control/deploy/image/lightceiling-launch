@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+PANEL_ARGS="--link teensy"
+CONFIG=/home/roof/.config/lightceiling/panel.env
+[ ! -f "$CONFIG" ] || . "$CONFIG"
+cd /home/roof/LightCeiling
+# PANEL_ARGS intentionally carries separate command-line arguments.
+exec /home/roof/panelvenv/bin/python Control/panel/main.py $PANEL_ARGS --fullscreen --log /run/lightceiling/panel.log --heartbeat /run/lightceiling/panel.beat

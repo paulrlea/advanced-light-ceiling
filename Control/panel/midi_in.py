@@ -1,4 +1,4 @@
-"""MPK mini mk3 input: raw MIDI in, panel events out.
+"""MPK mini controller input: raw MIDI in, panel events out.
 
 The decoder is pure (messages in, events out) so it can be tested against recorded captures with
 no controller attached; see panel_check.py. MidiInput adds the port and a reader thread.
@@ -40,8 +40,28 @@ class Joy:
     amount: float       # 0-1 after the dead zone; 0 means released
 
 
+@dataclass
+class Wheel:
+    axis: str           # pitch (-1..1), modulation (0..1)
+    value: float
+
+
+@dataclass
+class Disconnected:
+    pass
+
+
 def load_map(path=MAP_PATH):
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+CONTROLLER_PRESETS = ("mk3", "mk4")
+
+
+def load_preset(name="mk3"):
+    if name not in CONTROLLER_PRESETS:
+        raise ValueError(f"Unknown controller preset: {name}")
+    return load_map(MAP_PATH if name == "mk3" else MAP_PATH.with_name("mpk_mini_iv.json"))
 
 
 class Decoder:
@@ -70,6 +90,12 @@ class Decoder:
         if channel == self.pad_channel:
             return self._pad(msg, kind)
         if channel == self.controls_channel:
+            if self.map.get("wheel_controls"):
+                if kind == "pitchwheel":
+                    return [Wheel("pitch", msg.pitch / (8191 if msg.pitch > 0 else 8192))]
+                wheels = self.map["wheel_controls"]
+                if kind == "control_change" and msg.control == wheels.get("modulation_cc", wheels.get("effect_cc", 1)):
+                    return [Wheel("modulation", msg.value / 127)]
             if kind == "control_change":
                 if msg.control in self.knob_cc:
                     return self._knob(msg)
@@ -170,8 +196,14 @@ class MidiInput:
 
     def _open(self):
         import mido
-        wanted = self.port_name or self.decoder.map["device_substring"]
-        name = next((n for n in mido.get_input_names() if wanted in n), None)
+        names = mido.get_input_names()
+        if self.port_name:
+            name = next((n for n in names if n == self.port_name), None)
+        else:
+            wanted = self.decoder.map["device_substring"].casefold()
+            excluded = self.decoder.map.get("exclude_port_substrings", [])
+            name = next((n for n in names if wanted in n.casefold()
+                         and not any(s.casefold() in n.casefold() for s in excluded)), None)
         if name is None:
             self.error = "controller not found"
             return False
@@ -182,6 +214,7 @@ class MidiInput:
             return False
         self.error = None
         self.open_name = name
+        self.decoder = Decoder(self.decoder.map)  # clear wheel arming after reconnect
         self.log(f"controller opened: {name}")
         return True
 
@@ -203,6 +236,7 @@ class MidiInput:
             if self._stop.is_set():
                 return
             self.log(f"controller lost: {self.error or 'port closed'}")
+            self.on_event(Disconnected())
             try:
                 self.port.close()
             except (OSError, ValueError):

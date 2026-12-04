@@ -1,0 +1,15 @@
+{
+  "_comment": "Custom MK IV User Preset; configure the hardware as described in Control/MPK_MINI_IV.md. Relative knob encoding must be checked on the device.",
+  "device_substring": "MPK mini IV",
+  "exclude_port_substrings": ["DAW", "Plugin", "Editor", "Remote", "MIDIIN2", "MIDIIN3", "MIDIIN4", "MIDIIN5"],
+  "controls_channel": 0,
+  "pad_channel": 9,
+  "knob_ccs": [16, 17, 18, 19, 20, 21, 22, 23],
+  "knob_mode": "relative",
+  "pads": {
+    "A": [16, 17, 18, 19, 20, 21, 22, 23],
+    "B": [32, 33, 34, 35, 36, 37, 38, 39]
+  },
+  "joystick_ccs": {},
+  "wheel_controls": {"modulation_cc": 1}
+}

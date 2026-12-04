@@ -4,7 +4,11 @@
 
 #include "LightCeilingEffects.h"
 
+#ifdef _WIN32
 #define LC_API extern "C" __declspec(dllexport)
+#else
+#define LC_API extern "C" __attribute__((visibility("default")))
+#endif
 
 namespace {
 lc::Show show;
@@ -34,10 +38,26 @@ enum {
   LC_F_COUNT
 };
 
-LC_API int lc_api_version(void) { return 9; }
+LC_API int lc_api_version(void) { return 11; }
+
+LC_API void lc_sample_colors(const float* xy, float* rgb, int count) {
+  for (int i = 0; i < count; ++i) {
+    const lc::Rgb color = show.sampleColor(xy[i*2], xy[i*2+1]);
+    rgb[i*3] = color.r; rgb[i*3+1] = color.g; rgb[i*3+2] = color.b;
+  }
+}
 
 // Fingerprint of the effects and parameters this build offers (see lc/Catalog.h).
 LC_API unsigned int lc_catalog_hash(void) { return lc::catalogHash(); }
+
+LC_API void lc_dmx_cue(unsigned int* counters, float* values) {
+  counters[0] = show.audioSequence();
+  counters[1] = show.bassHitCount();
+  const lc::Rgb c = show.cueColor();
+  values[0] = show.bassHitAge();
+  values[1] = show.features().bass;
+  values[2] = c.r; values[3] = c.g; values[4] = c.b;
+}
 
 // Returns the LED count, or -1 for an invalid config.
 LC_API int lc_set_grid(const lc_grid* g) {

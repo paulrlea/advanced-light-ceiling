@@ -1,0 +1,6 @@
+pyserial
+numpy
+matplotlib
+pyqtgraph
+PySide6
+PyAudio

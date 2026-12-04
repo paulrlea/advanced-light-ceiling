@@ -4,6 +4,7 @@ captures/
 # Python
 __pycache__/
 *.pyc
+.venv-windows/
 
 # Arduino build output
 build/

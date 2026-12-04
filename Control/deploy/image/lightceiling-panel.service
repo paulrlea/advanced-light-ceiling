@@ -1,0 +1,29 @@
+[Unit]
+Description=LightCeiling lighting control panel
+After=systemd-udev-settle.service lightceiling-firstboot.service
+Wants=systemd-udev-settle.service lightceiling-firstboot.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=roof
+Group=roof
+WorkingDirectory=/home/roof/LightCeiling
+Environment=QT_QPA_PLATFORM=linuxfb
+Environment=MIDO_BACKEND=mido.backends.rtmidi
+ExecStart=/usr/local/bin/lightceiling-launch
+Restart=always
+RestartSec=3
+SupplementaryGroups=video render input audio dialout tty
+RuntimeDirectory=lightceiling
+LogsDirectory=lightceiling
+StandardInput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -38,6 +38,12 @@ class Show {
   }
   // The features the effect saw on the last render().
   const AudioFeatures& features() const { return frameFeatures_; }
+  // Monotonic audio counters retain short hits between slower DMX polls.
+  uint32_t audioSequence() const { return audioSequence_; }
+  uint32_t bassHitCount() const { return bassHitCount_; }
+  float bassHitAge() const { return analyzer_.features().secondsSinceBassHit + audioAgeS_; }
+  Rgb cueColor() const { return blended_.sample(0.5f); }
+  Rgb sampleColor(float xCm, float yCm) const;
   // Detection constants of the shared analyzer (see AnalyzerTuning).
   AnalyzerTuning& analyzerTuning() { return analyzer_.tuning(); }
 
@@ -98,6 +104,7 @@ class Show {
  private:
   Layout layout_;
   AudioAnalyzer analyzer_;
+  uint32_t audioSequence_ = 0, bassHitCount_ = 0;
   AudioFrame audio_;               // latest audio frame
   AudioFeatures frameFeatures_;    // what the last render() passed to the effect
   bool audioFresh_ = false;

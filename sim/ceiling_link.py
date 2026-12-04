@@ -78,7 +78,10 @@ class CeilingLink:
         self.outbox.set(name, value)
 
     def command(self, text):
-        self.outbox.command(text)
+        if text.startswith("striptest "):
+            self.outbox.latest_command("striptest", text)
+        else:
+            self.outbox.command(text)
 
     def pull(self):
         """Ask what the ceiling is running; the answer arrives as a ("sync", snapshot) event."""
@@ -91,7 +94,8 @@ class CeilingLink:
         self._thread.join(timeout=1.0)
         if self.serial is not None:
             try:
-                self.serial.write(b"q")             # stop the band stream nobody will read
+                # Stop an output-only diagnostic even if its queued stop was not sent yet.
+                self.serial.write(b"striptest off\nq")
                 self.serial.close()
             except OSError:
                 pass

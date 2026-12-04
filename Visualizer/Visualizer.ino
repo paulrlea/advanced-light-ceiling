@@ -35,6 +35,7 @@
 #include <ADC.h>
 #include <EEPROM.h>
 #include <OctoWS2811.h>
+#include "StripTest.h"
 #include <arm_math.h>
 #include <arm_const_structs.h>
 
@@ -85,9 +86,10 @@ const uint32_t CAL_MAGIC = 0xCA1B0000 | (NUM_BANDS << 8) | ADC_AVERAGING;
 
 // ---- LED output: the installed ceiling (README -> Installed strips, mapped 2026-10-05) ----
 // 10 x 2 m WS2815 strips at 30/m, two chained per output. LED_PINS lists the outputs right to left
-// as installed; on each output the first strip is the right one of its pair, and data enters every
-// strip at the bottom. That is sim/layouts/default.json: strip 0 on the right (reverse_strips) and
-// each strip starting at the bottom of the simulator's picture (reverse_along). With 2 strips per
+// on each output the first strip is the right one of its pair, running bottom to top; the second
+// runs top to bottom through a short end jumper (serpentine wiring / Option B).
+// That is sim/layouts/default.json: strip 0 on the right (reverse_strips), first strip starting
+// at the bottom of the simulator's picture (reverse_along). With 2 strips per
 // output, OctoWS2811's LED index is the layout's LED index.
 const uint8_t LED_PINS[] = {26, 27, 25, 24, 28};
 const uint8_t LED_OUTPUTS = sizeof(LED_PINS);
@@ -106,9 +108,9 @@ OctoWS2811 leds(LEDS_PER_OUTPUT, ledDisplayMemory, ledDrawingMemory, WS2811_RGB 
                 LED_OUTPUTS, LED_PINS);  // these strips are RGB, not GRB (checked 2026-09-30)
 
 // Power: the simulator's estimate (0.3 W per LED at full white, a strip listing, not measured)
-// against a 200 W supply. Frames estimated above the limit are scaled down to it.
+// against the installed 230 W supply. Frames estimated above the limit are scaled down to it.
 const float WATTS_PER_LED = 0.3f;
-const float POWER_LIMIT_W = 160.0f;
+const float POWER_LIMIT_W = 230.0f;
 // Master brightness until a panel sets one or a saved state is loaded.
 const float BOOT_BRIGHTNESS = 0.25f;
 // A ceiling that has just booted stays dark until a panel speaks, or this long (PANEL_PLAN ->
@@ -120,6 +122,7 @@ const uint8_t CONTROL_PROTOCOL = 2;  // as sim/simulator.py
 lc::Show show;
 lc::AudioFrame audioFrame;
 uint8_t ledBytes[3 * NUM_LEDS];
+StripTest stripTest;
 float brightness = BOOT_BRIGHTNESS;
 
 // `save` stores the live state here, after the noise calibration at address 0.
@@ -551,7 +554,7 @@ lc::GridConfig ceilingGrid() {
   g.originXCm = (ROOM_CM - (STRIPS - 1) * STRIP_SPACING_CM) / 2;  // as sim/layout.py grid_config()
   g.originYCm = (ROOM_CM - LEDS_PER_STRIP * LED_PITCH_CM) / 2;
   g.axis = lc::StripAxis::Vertical;
-  g.serpentine = false;
+  g.serpentine = true;
   g.reverseStrips = true;
   g.reverseAlong = true;
   g.outputs = LED_OUTPUTS;
@@ -575,9 +578,9 @@ float soundValue(uint8_t i) {
 
 void printHello() {
   Serial.printf("# device teensy | proto %u | catalog %08lx | session %08lx | uptime %.1f | waiting %u "
-                "| effects %u | leds %d | source teensy\n",
+                "| effects %u | leds %d | source teensy | striptest 1 | strips %u | leds_per_strip %u | outputs %u | reverse_strips 1\n",
                 CONTROL_PROTOCOL, (unsigned long)lc::catalogHash(), (unsigned long)sessionId, millis() / 1000.0f,
-                bootWaiting ? 1 : 0, lc::effectCount(), NUM_LEDS);
+                bootWaiting ? 1 : 0, lc::effectCount(), NUM_LEDS, STRIPS, LEDS_PER_STRIP, LED_OUTPUTS);
 }
 
 void printState() {
@@ -791,13 +794,53 @@ void handleLine(char *line) {
   if (sscanf(line, "%15s%n", word, &used) != 1) return;
   const char *rest = line + used;
   while (*rest == ' ' || *rest == '\t') rest++;
-  if (!strcmp(word, "set")) handleSet(rest);
+  if (!strcmp(word, "striptest")) {
+    if (!strcmp(rest, "off")) {
+      stripTest.stop();
+      Serial.println("ok striptest off");
+    } else {
+      int strip, r, g, b, percent;
+      char extra;
+      if (sscanf(rest, "%d %d %d %d %d %c", &strip, &r, &g, &b, &percent, &extra) == 5 &&
+          stripTest.start(strip, r, g, b, percent, STRIPS, millis()))
+        Serial.printf("ok striptest %d\n", strip);
+      else Serial.println("err striptest expects strip(0-based) R G B brightness(1-25), or off");
+    }
+  }
+  else if (!strcmp(word, "set")) handleSet(rest);
   else if (!strcmp(word, "effect")) handleEffect(rest);
   else if (!strcmp(word, "trigger")) handleTrigger(rest);
   else if (!strcmp(word, "list")) printList();
   else if (!strcmp(word, "hello")) printHello();
   else if (!strcmp(word, "state")) printState();
   else if (!strcmp(word, "save")) saveState();
+  else if (!strcmp(word, "dmx")) {
+    // Polled, bounded ASCII reply; old clients and BND1 remain unchanged.
+    const lc::Rgb c = show.cueColor();
+    float xy[8];
+    const int count = sscanf(rest, "%f %f %f %f %f %f %f %f", &xy[0], &xy[1], &xy[2], &xy[3],
+                             &xy[4], &xy[5], &xy[6], &xy[7]);
+    bool spatial = count == 8;
+    for (int i = 0; spatial && i < 8; ++i)
+      if (!std::isfinite(xy[i]) || xy[i] < 0 || xy[i] > 100000) spatial = false;
+    if (*rest && !spatial) { Serial.println("err dmx expects four finite XY pairs in cm"); return; }
+    char reply[384];
+    int n = snprintf(reply, sizeof(reply),
+      "# dmx %u %08lx %lu %lu %lu %.3f %.3f %.3f %.3f %.3f %u %u %.3f",
+      spatial ? 2 : 1, (unsigned long)sessionId, (unsigned long)millis(),
+      (unsigned long)show.audioSequence(), (unsigned long)show.bassHitCount(),
+      show.bassHitAge(), show.features().bass, c.r, c.g, c.b,
+      show.effectIndex(), show.activePalette(), brightness);
+    if (spatial) {
+      for (int i = 0; i < 4; ++i) {
+        const lc::Rgb sample = show.sampleColor(xy[i*2], xy[i*2+1]);
+        n += snprintf(reply+n, sizeof(reply)-n, " %.3f %.3f %.3f", sample.r, sample.g, sample.b);
+      }
+    }
+    n += snprintf(reply+n, sizeof(reply)-n, "\n");
+    if (n > 0 && n < (int)sizeof(reply) && Serial.availableForWrite() >= n)
+      Serial.write((const uint8_t*)reply, n);
+  }
   else if (!strcmp(word, "ping")) Serial.println("ok");
   else Serial.printf("err unknown command '%s'\n", word);
 }
@@ -868,6 +911,7 @@ void renderLeds() {
 
   elapsedMicros took;
   show.render(ledTimeS, dt, brightness, ledBytes);
+  stripTest.apply(ledBytes, STRIPS, LEDS_PER_STRIP, millis());
   limitPower();
   if (bootWaiting) {
     // Counted from boot, since the panel compares uptimes. A program holding the port open is
@@ -876,7 +920,17 @@ void renderLeds() {
     else if (millis() > BOOT_WAIT_MS + (Serial ? BOOT_WAIT_GRACE_MS : 0)) endBootWait("no panel answered; running the saved state");
     else memset(ledBytes, 0, sizeof(ledBytes));
   }
-  for (int i = 0; i < NUM_LEDS; i++) leds.setPixel(i, ledBytes[3 * i], ledBytes[3 * i + 1], ledBytes[3 * i + 2]);
+  for (int i = 0; i < NUM_LEDS; i++) {
+    // Same physical numbering as the simulator's strip tester: left to right.
+    // Wiring indices run right to left. Swap all of strips 5/6 and the first
+    // half of strip 4 measured from its data input, including during strip tests.
+    const int stripFromLeft = STRIPS - i / LEDS_PER_STRIP;
+    const int indexFromDataInput = i % LEDS_PER_STRIP;
+    const bool swapRG = stripFromLeft == 5 || stripFromLeft == 6 ||
+                        (stripFromLeft == 4 && indexFromDataInput < LEDS_PER_STRIP / 2);
+    leds.setPixel(i, ledBytes[3 * i + (swapRG ? 1 : 0)],
+                     ledBytes[3 * i + (swapRG ? 0 : 1)], ledBytes[3 * i + 2]);
+  }
   leds.show();
   const uint32_t us = took;
   renderMicrosAvg += (us - renderMicrosAvg) * 0.02f;

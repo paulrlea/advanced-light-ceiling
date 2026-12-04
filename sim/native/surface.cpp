@@ -4,7 +4,11 @@
 
 #include <algorithm>
 
+#ifdef _WIN32
 #define LC_API extern "C" __declspec(dllexport)
+#else
+#define LC_API extern "C" __attribute__((visibility("default")))
+#endif
 
 // Adds each LED's diffuser spot into light (h*w*3 linear floats, zeroed first).
 // rgb: n*3 LED values 0-255 (a float average of LED frames); index: n*k flat pixel indices;

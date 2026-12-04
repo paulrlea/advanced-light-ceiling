@@ -168,8 +168,7 @@ gives:
 | One pair | 120 | 36 W | 3.0 A |
 | Whole ceiling | 600 | 180 W | 15 A |
 
-The firmware scales any frame estimated over 160 W down to 160 W (`POWER_LIMIT_W`), so the whole
-ceiling stays under about 13.3 A. One pair can still sit at full white.
+The firmware scales any frame estimated over 230 W down to 230 W (`POWER_LIMIT_W`). At the estimated 180 W full-white load, all ten strips can run at full brightness.
 
 **Feed length:** with the supply 1 m off the end of conduit 1, the farthest strip's feed is
 1 m + 2.75 m along the conduit + 0.25 m down the strip, about **4 m one way**. The table uses that
@@ -230,7 +229,7 @@ numbers here either way, so the table above stops being a guess.
   - **Option B:** 5 positions, a **5 A** fuse each.
   - **Option A:** 10 positions, a **3 A** fuse each.
 - **Supply:** 12 V, 200 W (Mean Well LRS-200-12 class), see [BOM.md](../BOM.md). Full white is
-  180 W, and the firmware's 160 W limit keeps the supply below its rating.
+  estimated at 180 W. The installed build uses a 230 W supply and firmware limit.
 - **Mains side:** these supplies have open screw terminals. Mount the supply where the mains
   terminals can't be touched, use a grounded cord, and have the mains connection done by someone
   qualified if you aren't.

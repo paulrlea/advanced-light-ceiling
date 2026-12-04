@@ -46,6 +46,9 @@ def parse_args():
     ap.add_argument("--host", default="127.0.0.1",
                     help="machine running the simulator, for --link sim")
     ap.add_argument("--no-midi", action="store_true", help="don't open the controller")
+    ap.add_argument("--controller", choices=midi_in.CONTROLLER_PRESETS, default="mk3",
+                    help="MIDI controller preset (default: mk3)")
+    ap.add_argument("--midi-port", help="exact main MIDI input name; overrides preset device search")
     ap.add_argument("--size", default="1280x720", help="window size, e.g. 1280x720")
     ap.add_argument("--fullscreen", action="store_true")
     ap.add_argument("--duration", type=float, help="close after N seconds (automated checks)")
@@ -58,6 +61,11 @@ def parse_args():
                     help="feed synthetic knob events at HZ from a background thread, as a "
                          "stand-in for a joystick flood (performance checks)")
     ap.add_argument("--screenshot", help="save a PNG of the window before closing")
+    ap.add_argument("--dmx", choices=["off", "preview", "ola", "open-dmx"], default="off",
+                    help="optional room lighting (preview never opens DMX hardware)")
+    ap.add_argument("--dmx-serial", help="USB serial identity for the Open DMX adapter")
+    ap.add_argument("--dmx-config", default=str(pathlib.Path.home() / ".lightceiling" / "dmx.json"),
+                    help="fixture patch and room scenes JSON")
     return ap.parse_args()
 
 
@@ -127,9 +135,34 @@ def main():
     wake.timeout.connect(lambda: None)
     wake.start(250)
 
+    room = None
+    from midi_router import ModeRouter
+
+    def toggle_midi_mode():
+        if room is None:
+            return
+        if router.held - {("B", 6), ("B", 7)} or abs(router.pitch) > 0.0625:
+            log("release pads and centre pitch wheel before changing MIDI mode")
+            return
+        room.midi_toggle.setChecked(not room.midi_enabled)
+
+    router = ModeRouter(lambda: room is not None and room.midi_enabled,
+                        toggle_midi_mode, model.apply,
+                        lambda event: room.apply_midi(event) if room is not None else None,
+                        available=lambda: room is not None)
+
+    class MidiDelivery(QtCore.QObject):
+        event = QtCore.Signal(object)
+
+    delivery = MidiDelivery()
+    # Route on the Qt thread so mode changes, pad ownership and UI actions are ordered.
+    delivery.event.connect(router.send)
+
     midi = None
     if not args.no_midi:
-        midi = midi_in.MidiInput(model.apply, on_log=log)
+        log(f"controller preset: {args.controller}")
+        midi = midi_in.MidiInput(delivery.event.emit, mapping=midi_in.load_preset(args.controller),
+                                 port_name=args.midi_port, on_log=log)
         if not midi.start():
             log(f"controller: {midi.error} (will keep looking)")
 
@@ -139,6 +172,32 @@ def main():
         return True, getattr(midi, "open_name", midi.port_name or "MPK mini 3")
 
     window = PanelWindow(model, link, midi_status)
+    if args.dmx != "off":
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+        from dmx.ui import RoomDialog
+        try:
+            room = RoomDialog(model, link, args.dmx_config, args.dmx, window, adapter_serial=args.dmx_serial)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            log(f"DMX disabled: invalid configuration: {exc}")
+        if room is not None:
+            room.hide()
+            def open_room():
+                if not room.midi_enabled:
+                    toggle_midi_mode()
+                else:
+                    room.show()
+            button = QtWidgets.QPushButton("CEILING   /   DMX ROOM LIGHTING    ·    F8 or B7+B8")
+            from ui import font, C
+            button.setFont(font(11, 700))
+            button.setStyleSheet(f"background:{C['BG']}; color:{C['B_GREEN']}; border:0; border-top:1px solid {C['RULE']}; padding:8px;")
+            button.clicked.connect(open_room)
+            window.layout().addWidget(button)
+            from PySide6 import QtGui
+            shortcut = QtGui.QShortcut(QtGui.QKeySequence("F9"), window)
+            shortcut.activated.connect(open_room)
+            mode_shortcut = QtGui.QShortcut(QtGui.QKeySequence("F8"), window)
+            mode_shortcut.setContext(QtCore.Qt.ShortcutContext.ApplicationShortcut)
+            mode_shortcut.activated.connect(toggle_midi_mode)
     if args.heartbeat:
         beat = QtCore.QTimer(window)
         beat.timeout.connect(lambda: _touch(args.heartbeat))
@@ -177,6 +236,8 @@ def main():
         stress.set()
     if midi is not None:
         midi.close()
+    if room is not None:
+        room.shutdown()
     link.close()
     return code
 

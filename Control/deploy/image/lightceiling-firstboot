@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+ssh-keygen -A
+install -d -o roof -g roof /var/lib/lightceiling
+touch /var/lib/lightceiling/firstboot-complete

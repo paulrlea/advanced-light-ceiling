@@ -111,15 +111,23 @@ class BandProcessor:
         self.norm_a = 1.0 - np.exp(-self.dt / p["normtime"])
 
     def band_power(self, frame):
-        """frame: (2, n) float samples -> (2, NUM_BANDS) normalized band power."""
+        """frame: (2, n) float samples -> (2, NUM_BANDS) normalized band power.
+
+        PipeWire/driver glitches should never be allowed to inject NaNs/Infs into
+        the analyzer: one bad sample would otherwise poison the normalization state
+        and every feature derived from it.
+        """
+        frame = np.nan_to_num(np.asarray(frame, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
         x = frame - frame.mean(axis=1, keepdims=True)
         spectrum = np.abs(np.fft.rfft(x * self.window, axis=1)[:, : self.n // 2]) ** 2
         cumulative = np.concatenate([np.zeros((2, 1)), np.cumsum(spectrum, axis=1)], axis=1)
-        return (cumulative[:, self.edges[1:]] - cumulative[:, self.edges[:-1]]) * self.power_scale
+        power = (cumulative[:, self.edges[1:]] - cumulative[:, self.edges[:-1]]) * self.power_scale
+        return np.nan_to_num(power, nan=0.0, posinf=0.0, neginf=0.0)
 
     def process(self, frame):
         """One hop: frame (2, n) float samples -> (2, NUM_BANDS) float32 levels 0-1, AGC ref dB.
         Also updates self.vocal: the vocal estimate's 32 levels, 0-1 on the same scale."""
+        frame = np.nan_to_num(np.asarray(frame, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
         x = frame - frame.mean(axis=1, keepdims=True)
         spec = np.fft.rfft(x * self.window, axis=1)[:, : self.n // 2]
         bin_power = np.abs(spec) ** 2
@@ -189,6 +197,7 @@ class BandProcessor:
     def process_power(self, power):
         """The same from band_power()'s result, for callers that compute the FFTs in bulk."""
         p = self.params
+        power = np.nan_to_num(np.asarray(power, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
         gated = np.maximum(power - GATE * self.floor_p, 0.0)
 
         # updateNormalization()
@@ -222,4 +231,6 @@ class BandProcessor:
             v = v ** p["gamma"]
         # The firmware sends round(v * 255) / 255; match that quantization.
         self.output = (np.floor(v * 255.0 + 0.5) / 255.0).astype(np.float32)
+        self.output = np.nan_to_num(self.output, nan=0.0, posinf=1.0, neginf=0.0)
+        self.ref_db = float(np.nan_to_num(self.ref_db, nan=REF_MIN_DB, posinf=0.0, neginf=REF_MIN_DB))
         return self.output, self.ref_db
