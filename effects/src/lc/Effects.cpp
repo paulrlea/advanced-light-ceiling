@@ -10,11 +10,13 @@
 #include "effects/Fire.h"
 #include "effects/FrequencyRings.h"
 #include "effects/KickRush.h"
+#include "effects/KickStack.h"
 #include "effects/Lava.h"
 #include "effects/Lightning.h"
 #include "effects/Pulse.h"
 #include "effects/Rain.h"
 #include "effects/RainbowFlow.h"
+#include "effects/Snake.h"
 #include "effects/Solid.h"
 #include "effects/Sparkle.h"
 #include "effects/SpectrumBars.h"
@@ -50,6 +52,8 @@ DrumKit drumKit;
 Lightning lightning;
 Vortex vortex;
 FrequencyRings frequencyRings;
+KickStack kickStack;
+Snake snake;
 
 // Menu order in the simulator, effect numbers on the Teensy, and the control panel's bank A pads
 // (six per page). Grouped by energy, one page each; the wiring test goes last.
@@ -68,6 +72,8 @@ Effect* const kEffects[] = {
     &wiringTest,
     // Added 2026-10-06
     &drumKit, &lightning, &vortex, &frequencyRings,
+    // Added 2026-12-04
+    &kickStack, &snake,
 };
 }  // namespace
 

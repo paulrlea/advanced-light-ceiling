@@ -11,6 +11,7 @@ constexpr float kPi = 3.14159265358979f;
 inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 inline float maxf(float a, float b) { return a > b ? a : b; }
+inline float minf(float a, float b) { return a < b ? a : b; }
 
 // Linear-light color: 1.0 = LED channel fully on. LED PWM is linear in light,
 // so these values map straight to LED duty cycle (see toBytes).

@@ -195,6 +195,19 @@ LABELS = {
     "speed_leds_s": "Speed",
     "tail_leds": "Tail length",
     "show_ends": "Show ends",
+
+    # Kick stack
+    "bars": "Bars",
+    "fall_s": "Fall time",
+    "hold_kicks": "Hold when full",
+    "gap": "Gap",
+
+    # Snake
+    "strips_per_beat": "Speed (strips/beat)",
+    "kick_push": "Kick push",
+    "length_strips": "Length (0 = fill)",
+    "tail_fade": "Tail fade",
+    "head_glow": "Head glow",
 }
 
 # A label that only makes sense for one effect: "Effect name/parameter" -> label.
