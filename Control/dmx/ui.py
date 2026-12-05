@@ -365,8 +365,7 @@ class RoomDialog(QtWidgets.QWidget):
                 for i, f in enumerate(self.config["fixtures"])]
 
     def set_sample_points(self):
-        points = [(f["sample_x"], f["sample_y"]) for f in self.config["fixtures"]
-                  if profiles.is_color(f["kind"])][:12]
+        points, _ = patch.sample_plan(self.config)
         self.link.dmx_points = points or [(183.0, 183.0)]
 
     def import_sample_points(self):
@@ -880,7 +879,7 @@ class RoomDialog(QtWidgets.QWidget):
                 widget.setSingleStep(0.01)
                 widget.setValue(value)
             self.fields[key] = widget
-            labels = {"manual": "Ch 6 manual RGB value",
+            labels = {"sample_row": "Sample whole row (at Y)", "manual": "Ch 6 manual RGB value",
                       "strobe_off": "Ch 5 strobe-off value", "speed_off": "Ch 7 inactive speed",
                       "control": "Neutral control (0–10 only)"}
             self.editor_form.addRow(labels.get(key, key.replace("_", " ").capitalize()), widget)

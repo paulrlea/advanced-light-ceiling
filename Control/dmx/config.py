@@ -13,6 +13,11 @@ from . import profiles
 
 VERSION = 2
 ROOM_CORNERS = ((43.92, 43.92), (322.08, 43.92), (43.92, 322.08), (322.08, 322.08))
+# The installed ceiling (Visualizer.ino): 10 strips 30.5 cm apart, centred in a 366 cm room, running
+# along y from 83 to 283 cm. A fixture with sample_row samples one point per strip at its sample_y.
+STRIP_X = tuple(45.75 + 30.5 * i for i in range(10))
+KICK_RUSH_END_Y = 85.0      # the row where Kick rush bars finish (lowest y, first cell is high y)
+MAX_SAMPLES = 12            # points the Teensy samples per cue
 
 
 def new_fixture(kind, name, address, **overrides):
@@ -22,10 +27,36 @@ def new_fixture(kind, name, address, **overrides):
     f = dict(name=name, kind=kind, address=address, enabled=True,
              trim=0.25 if profiles.role(kind) == "laser" else 0.5 if kind == "scanner" else 1.0)
     if profiles.is_color(kind):
-        f.update(sample_x=183.0, sample_y=183.0)
+        f.update(sample_x=183.0, sample_y=183.0, sample_row=False)
     f.update(copy.deepcopy(profiles.PROFILES[kind]["fields"]))
     f.update(overrides)
     return f
+
+
+def sample_plan(config, position=None, limit=MAX_SAMPLES):
+    """The ceiling points to sample and, for each colour fixture in patch order, the indices of
+    the points it averages. A point fixture uses one point; a row fixture uses one point per strip
+    across its row. Shared points are sampled once. Rows thin out (every 2nd, 5th strip, then the
+    centre) until everything fits in `limit`. position(f) -> (x, y) overrides sample_x/sample_y."""
+    position = position or (lambda f: (f["sample_x"], f["sample_y"]))
+    colour = [f for f in config["fixtures"] if profiles.is_color(f["kind"])]
+    for xs in (STRIP_X, STRIP_X[::2], STRIP_X[::5], (sum(STRIP_X) / len(STRIP_X),)):
+        points, index, groups = [], {}, []
+        for f in colour:
+            x, y = position(f)
+            wanted = [(sx, y) for sx in xs] if f.get("sample_row") else [(x, y)]
+            group = []
+            for point in wanted:
+                key = (round(point[0], 1), round(point[1], 1))
+                if key not in index:
+                    index[key] = len(points)
+                    points.append((float(point[0]), float(point[1])))
+                group.append(index[key])
+            groups.append(group)
+        if len(points) <= limit:
+            return points, groups
+    # Still too many separate points: the first `limit` are sampled, the rest use the palette.
+    return points[:limit], [[i for i in g if i < limit] for g in groups]
 
 
 def laser_fixture(address=201, name="Wall laser"):
@@ -36,7 +67,9 @@ def default_config():
     fixtures = []
     for i, address in enumerate((1, 8, 15, 22)):
         x, y = ROOM_CORNERS[i]
-        fixtures.append(new_fixture("par", f"PAR {i + 1}", address, sample_x=x, sample_y=y))
+        # All four PARs follow the row where Kick rush bars land (Paul, 2026-12-05).
+        fixtures.append(new_fixture("par", f"PAR {i + 1}", address, sample_x=x,
+                                    sample_y=KICK_RUSH_END_Y, sample_row=True))
     for name, address in (("Scanner left", 101), ("Scanner right", 110)):
         fixtures.append(new_fixture("scanner", name, address))
     return dict(version=VERSION, universe=1, hz=30, fixtures=fixtures, scenes={})
@@ -135,6 +168,9 @@ def validate(config):
             f.setdefault("sample_y", 183.0)
             number(f["sample_x"], 0, 100000, "Ceiling sample X")
             number(f["sample_y"], 0, 100000, "Ceiling sample Y")
+            f.setdefault("sample_row", False)
+            if type(f["sample_row"]) is not bool:
+                raise ValueError(f"{name}: sample_row must be true or false")
             for key in profiles.PROFILES[kind]["fields"]:
                 integer(f[key], 0, 255, f"{name} {key}")
         elif role == "laser":

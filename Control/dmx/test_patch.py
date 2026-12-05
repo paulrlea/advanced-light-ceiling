@@ -7,8 +7,18 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from dmx import profiles
-from dmx.config import default_config, validate, new_fixture, next_free_address, clashes
+from dmx.config import (default_config, validate, new_fixture, next_free_address, clashes,
+                        sample_plan, STRIP_X, KICK_RUSH_END_Y)
 from dmx.engine import Engine
+
+
+def point_sampled(config):
+    """The default patch with each PAR on its own corner point rather than the end row."""
+    from dmx.config import ROOM_CORNERS
+    pars = [f for f in config["fixtures"] if "sample_row" in f]
+    for f, (x, y) in zip(pars, ROOM_CORNERS):
+        f.update(sample_row=False, sample_x=x, sample_y=y)
+    return config
 
 
 def cue_v2(samples, session="abc", ms=1000, seq=1):
@@ -70,9 +80,9 @@ class PatchTests(unittest.TestCase):
             self.assertGreater(profiles.channels(kind), 0)
 
     def test_follow_samples_for_more_than_four_fixtures(self):
-        c = default_config()
+        c = point_sampled(default_config())
         for i in range(2):
-            c["fixtures"].append(new_fixture("rgb3", f"Extra {i}", 300 + 3 * i))
+            c["fixtures"].append(new_fixture("rgb3", f"Extra {i}", 300 + 3 * i, sample_x=100.0 + 50 * i))
         e = Engine(validate(c))
         e.update(dict(follow=True, blackout=False, master=1))
         samples = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (0, 1, 1), (1, 0, 1)]
@@ -94,6 +104,40 @@ class PatchTests(unittest.TestCase):
             dims = [frame[0], frame[7], frame[14], frame[21], frame[299]]
             lit.append(max(range(5), key=lambda i: dims[i]))
         self.assertEqual(lit, [0, 1, 2, 3, 4])
+
+    def test_default_pars_sample_the_kick_rush_end_row(self):
+        points, groups = sample_plan(default_config())
+        self.assertEqual(points, [(x, KICK_RUSH_END_Y) for x in STRIP_X])
+        self.assertEqual(groups, [list(range(10))] * 4)
+
+    def test_row_fixture_averages_its_row(self):
+        e = Engine(validate(default_config()))
+        e.update(dict(follow=True, blackout=False, master=1, pars=1, pulse=0, chase=False))
+        samples = [(1, 0, 0)] * 5 + [(0, 0, 1)] * 5          # half the row red, half blue
+        e.cue.feed(cue_v2(samples), 1.0)
+        for t in (1.0, 1.5, 2.0):                         # let the 80 ms colour smoothing settle
+            frame = e.render(t)
+        # PAR 1: dimmer, then R G B at full scale, so half red and half blue
+        self.assertEqual(list(frame[1:4]), [128, 0, 128])
+        self.assertEqual(list(frame[8:11]), [128, 0, 128])  # PAR 2 sees the same row
+
+    def test_mixed_points_and_rows_fit_twelve_samples(self):
+        c = default_config()
+        c["fixtures"][0]["sample_row"] = False
+        c["fixtures"][0]["sample_x"], c["fixtures"][0]["sample_y"] = 50.0, 280.0
+        c["fixtures"][1]["sample_y"] = 200.0                 # a second row: 1 + 10 + 10 > 12
+        points, groups = sample_plan(validate(c))
+        self.assertLessEqual(len(points), 12)
+        self.assertEqual(len(groups[0]), 1)
+        self.assertEqual(len(groups[1]), 5)                  # rows thinned to every other strip
+        self.assertEqual(groups[2], groups[3])               # PARs 3 and 4 share the end row
+
+    def test_old_patch_without_sample_row_is_point_sampled(self):
+        c = default_config()
+        for f in c["fixtures"]:
+            f.pop("sample_row", None)
+        points, groups = sample_plan(validate(c))
+        self.assertEqual([len(g) for g in groups], [1, 1, 1, 1])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Pure DMX rendering; no GUI, device I/O, or second audio detector."""
 import math
 import copy
-from .config import validate, number, integer
+from .config import validate, number, integer, sample_plan
 from . import profiles
 
 MOVEMENTS = ("Hold", "Sweep", "Circle", "Kick step", "Manual")
@@ -151,6 +151,7 @@ class Engine:
         self._step_targets = {}
         self._step_directions = {}
         self._par_colors = {}
+        self.sample_groups = sample_plan(self.config)[1]
         self.manual_selection = "both"
         self.manual_pan = 0.0
         self.manual_fine = False
@@ -241,12 +242,19 @@ class Engine:
             intensity = level * f["trim"] if f["enabled"] else 0
             if profiles.is_color(f["kind"]):
                 samples = self.cue.par_rgb
-                par_rgb = (samples[par_index] if s["follow"] and samples is not None
-                           and par_index < len(samples) else rgb)
+                group = self.sample_groups[par_index] if par_index < len(self.sample_groups) else []
+                if s["follow"] and samples is not None and group and max(group) < len(samples):
+                    # A row fixture averages its row; a point fixture has a group of one.
+                    picked = [samples[i] for i in group]
+                    par_rgb = tuple(sum(c[k] for c in picked) / len(picked) for k in range(3))
+                else:
+                    par_rgb = rgb
                 # Smooth nearby pixel changes without averaging the whole ceiling together.
                 previous = self._par_colors.get(index, par_rgb)
+                # Rise at once, fall over 80 ms: a bar landing for two frames still punches,
+                # and the fade hides sampling flicker.
                 alpha = 1-math.exp(-dt/0.08)
-                par_rgb = tuple(a+(b-a)*alpha for a, b in zip(previous, par_rgb))
+                par_rgb = tuple(b if b > a else a+(b-a)*alpha for a, b in zip(previous, par_rgb))
                 self._par_colors[index] = par_rgb
                 intensity *= s["pars"] * (1 - s["pulse"] + s["pulse"] * pulse)
                 if s["chase"] and f["enabled"]:

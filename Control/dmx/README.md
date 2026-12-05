@@ -71,6 +71,12 @@ room settings. Overlaps are refused with both fixtures named, shown in the room
 header rather than in a dialog. Version 1 patch files are migrated on load (the old
 `verified` flag is dropped).
 
+**Row sampling.** A colour fixture with **Sample whole row** on averages one point per strip
+across the ceiling at its Sample Y (X is ignored), up to 12 points in total. The default patch
+puts all four PARs on the row where Kick rush bars land (y = 85 cm, the end the bars run
+towards), so the PARs flash together as each bar arrives. Colour follows with an instant rise
+and an 80 ms fade.
+
 For Teensy output, Sample X/Y specify each PAR's ceiling sampling point in room
 centimeters (defaults match the four corners of the 366 cm demo room). Set these
 directly, or save your simulator fixture map and use **Import PAR sampling positions

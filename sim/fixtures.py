@@ -11,7 +11,7 @@ import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "Control"))
-from dmx.config import laser_fixture, default_config, validate, number
+from dmx.config import laser_fixture, default_config, validate, number, sample_plan
 from dmx.engine import Engine, SCENES, WHEEL, MOVEMENTS
 from dmx import profiles
 
@@ -378,8 +378,13 @@ class FixtureMap(QtWidgets.QWidget):
         return self.poses[fixture_key(self.config["fixtures"][index])]
 
     def par_points(self):
-        points = [(self.poses[fixture_key(f)]["x"], self.poses[fixture_key(f)]["y"])
-                  for f in self.config["fixtures"] if profiles.is_color(f["kind"])][:12]
+        # Same plan as the panel sends the Teensy, with map positions in place of sample X/Y, so
+        # row-sampling fixtures preview the way they will run.
+        # A row fixture's row is a ceiling setting (sample Y), not where the fixture hangs.
+        def where(f):
+            pose = self.poses[fixture_key(f)]
+            return pose["x"], (f["sample_y"] if f.get("sample_row") else pose["y"])
+        points, _ = sample_plan(self.config, where)
         return points or [(self.room[0]/2, self.room[1]/2)]
 
     def refresh_fields(self, *_):

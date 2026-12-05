@@ -95,7 +95,12 @@ class DmxTests(unittest.TestCase):
 
 
     def test_spatial_colors_distinct_brightness_once_and_legacy_fallback(self):
-        e = Engine(default_config())
+        config = default_config()
+        from dmx.config import ROOM_CORNERS
+        pars = [f for f in config["fixtures"] if "sample_row" in f]
+        for f, (x, y) in zip(pars, ROOM_CORNERS):  # one corner point per PAR
+            f.update(sample_row=False, sample_x=x, sample_y=y)
+        e = Engine(config)
         e.update(dict(follow=True, blackout=False, master=1))
         base = cue().replace("# dmx 1", "# dmx 2")
         # Four different nearby rendered colors, followed by global master dimming.
