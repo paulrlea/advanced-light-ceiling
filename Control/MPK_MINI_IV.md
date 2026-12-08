@@ -26,15 +26,12 @@ For a hardware-free preview, use `--link none --no-midi`.
 Both wheels are ignored outside DMX Manual Aim. The MK III joystick and keyboard
 fallback controls retain their existing mappings.
 
-## DMX mode and manual scanners
+## Room lighting
 
-The Windows launcher also enables DMX preview. **F9** opens Room lighting;
-**F8** or **Bank B pads 7+8 together** switches Ceiling/DMX control. The display
-shows the active mode and page. In DMX mode single B7/B8 changes pages. On the
-**Manual Aim** page the pitch wheel pans the selected scanners and the modulation
-wheel sets tilt. Neither wheel controls ceiling brightness/effects. See the
-[DMX page map and aiming instructions](DMX_CONTROLLER.md). This does not enable
-live DMX output or modify the keyboard's hardware User Preset.
+With `--dmx`, **Bank B** runs the room lights (B1-B4 looks, B5 Rainbow, B6 Strobe hold,
+B7 Blackout hold, B8 Auto), the **mod wheel** is room brightness and the **pitch wheel** flashes
+(up) or dips (down) the room. Hold **A8** for a second to lend Bank B to the ceiling. See
+[Room lighting](dmx/README.md).
 
 ## Set up a hardware User Preset
 

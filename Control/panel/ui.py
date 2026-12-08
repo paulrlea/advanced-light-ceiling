@@ -1,8 +1,10 @@
 """The panel screen.
 
 Implements Control/design/panel_implementation.md (artboards 2a / 2b): a status strip, both pad
-banks with their captions, eight knob cells, a still preview of the effect, the key strip, a
-message lane and the joystick row. Flat fills, no radii, no animation.
+banks with their captions, eight knob cells, the effect line, the key strip, a message lane and the
+joystick row. With room lighting on, Bank B shows the room looks, the bottom left shows the room
+(RoomStatus) and the bottom right every fixture's live colour (FixturePanel). Flat fills, no radii,
+no animation.
 
 Everything scales from one factor, s = height / 720. Repaints stay per widget: the dirty set is
 flushed at REPAINT_HZ, so a knob spin repaints one 181x168 cell (see PANEL_PLAN.md).
@@ -20,7 +22,6 @@ BASE_W = 1280.0
 REPAINT_HZ = 30
 HIGHLIGHT_S = 1.2           # how long a just-turned knob stays hot
 MESSAGE_S = 3.0             # how long a message holds before the lane goes dormant
-PREVIEW_COLS, PREVIEW_ROWS = 24, 8
 
 C = {  # design tokens, panel_implementation.md section 1
     "BG": "#161413", "CELL": "#232120", "CELL_HOT": "#2A2523", "RULE": "#37332F",
@@ -175,7 +176,6 @@ class StatusStrip(Section):
         super().__init__(model)
         self.link = link
         self.midi_status = midi_status
-        self.room_page = lambda: None
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -205,15 +205,6 @@ class StatusStrip(Section):
 
         seg_font = font(11, 700, 0.1)
         right = self.width() - s(16)
-        room_page = self.room_page()
-        if room_page:                           # the room page is up: say so where pages live
-            label = f"ROOM · {room_page.upper()}"
-            w = QtGui.QFontMetrics(seg_font).horizontalAdvance(label) + s(18)
-            rect = QtCore.QRectF(right - w, (h - s(20)) / 2, w, s(20))
-            fill(p, rect, "B_GREEN")
-            text(p, rect, label, "BG", font(11, 800, 0.1), QtCore.Qt.AlignmentFlag.AlignCenter)
-            fill(p, QtCore.QRectF(0, h - s(2), self.width(), s(2)), "RULE")
-            return
         for page in reversed(PAGES):
             label = page.upper()
             w = QtGui.QFontMetrics(seg_font).horizontalAdvance(label) + s(18)
@@ -411,154 +402,91 @@ class KnobCell(Section):
         return f"{setting.value:.2f}", setting.display_unit
 
 
-class LiveBlock(Section):
-    """The default page's live readout: tempo from the kicks, a kick lamp and count, bass level,
-    the ceiling's colour and brightness, and the room lighting at a glance. Everything a
-    performer checks between songs without paging anywhere."""
+class RoomStatus(Section):
+    """Bottom left: the room lighting at a glance. The look in big type, brightness, what is
+    held, the adapter, and how to reach the phone page. Replaces the kick counter."""
 
-    STATE = {"ok": "B_GREEN", "warn": "RESERVED", "bad": "BAD", "dim": "DIM"}
-
-    def __init__(self, model, live, room=lambda: None):
+    def __init__(self, model, live):
         super().__init__(model)
         self.live = live
-        self.room = room
+        self.room = None
+        self.host = "lightceiling.local:8080"
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
         self.ground(p)
-        live = self.live
-        fresh = live is not None and live.fresh()
         x0, w = s(16), self.width() - s(32)
         y = s(4)
-        # Caption row, matching the bank captions above it.
         cap = font(12.5, 800, 0.16)
-        cw = QtGui.QFontMetrics(cap).horizontalAdvance("LIVE") + s(10)
-        text(p, QtCore.QRectF(x0, y, cw, s(20)), "LIVE", "INK", cap)
-        status = "CEILING CUES LIVE" if fresh else "WAITING FOR CEILING CUES"
-        fill(p, QtCore.QRectF(x0 + cw, y + s(6), s(8), s(8)), "B_GREEN" if fresh else "RESERVED")
-        text(p, QtCore.QRectF(x0 + cw + s(14), y, w - cw, s(20)), status, "DIM", font(11, 600, 0.12))
+        cw = QtGui.QFontMetrics(cap).horizontalAdvance("ROOM") + s(10)
+        text(p, QtCore.QRectF(x0, y, cw, s(20)), "ROOM", "B_GREEN", cap)
+        room = self.room
+        if room is None:
+            text(p, QtCore.QRectF(x0 + cw, y, w - cw, s(20)),
+                 "LIGHTING OFF · START THE PANEL WITH --DMX", "DIM", font(11, 600, 0.12))
+            fill(p, QtCore.QRectF(x0, y + s(22), w, s(2)), "B_GREEN")
+            return
+        snap = room.snapshot()
+        if snap["error"]:
+            state, status = "BAD", snap["error"]
+        elif snap["backend"] == "preview":
+            state, status = "RESERVED", "PREVIEW · NO DMX HARDWARE"
+        elif snap["connected"]:
+            state, status = "B_GREEN", "DMX OUT · " + (snap["status"] or "LIVE")
+        else:
+            state, status = "BAD", snap["status"] or "DMX ADAPTER NOT FOUND"
+        fill(p, QtCore.QRectF(x0 + cw, y + s(6), s(8), s(8)), state)
+        text_fit(p, QtCore.QRectF(x0 + cw + s(14), y, w - cw - s(14), s(20)), status.upper(), "DIM",
+                 11, 600, 0.12, floor=0.7)
         y += s(22)
-        fill(p, QtCore.QRectF(x0, y, w, s(2)), "INK")
+        fill(p, QtCore.QRectF(x0, y, w, s(2)), "B_GREEN")
         y += s(8)
 
-        # Three tiles: tempo, kicks, bass.
-        room_h = s(62)
-        colour_h = s(34)
-        tile_h = max(s(60), self.height() - y - colour_h - room_h - s(20))
-        gap = s(5)
-        tw = (w - 2 * gap) / 3
-        bpm = live.bpm() if fresh else None
-        flash = live.kick_flash() if fresh else 0.0
-        bass = live.bass if fresh else 0.0
-        tiles = [("TEMPO", f"{bpm:.0f}" if bpm else "—", "BPM · FROM KICKS"),
-                 ("KICKS", f"{live.kicks:,}" if live is not None else "—", "LAMP FLASHES ON EACH"),
-                 ("BASS", f"{bass * 100:.0f}", "% · KICK ENERGY")]
-        for i, (title, value, note) in enumerate(tiles):
-            r = QtCore.QRectF(x0 + i * (tw + gap), y, tw, tile_h)
-            bg = blend(COLOR["A_RED"], COLOR["CELL"], flash) if i == 1 else COLOR["CELL"]
-            fill(p, r, bg)
-            ink = "BG" if i == 1 and flash > 0.5 else "INK"
-            sub = "BG" if i == 1 and flash > 0.5 else "DIM"
-            text(p, QtCore.QRectF(r.x() + s(10), r.y() + s(6), r.width() - s(20), s(14)), title, sub,
-                 font(10, 700, 0.12))
-            text_fit(p, QtCore.QRectF(r.x() + s(10), r.y() + s(20), r.width() - s(20), r.height() - s(40)),
-                     value, ink, min(44, 18 + tile_h / s(1) * 0.22), 800, floor=0.5)
-            text(p, QtCore.QRectF(r.x() + s(10), r.bottom() - s(18), r.width() - s(20), s(14)), note, sub,
-                 font(9.5, 600, 0.06))
-            if i == 2:                          # meter up the right edge of the bass tile
-                meter = QtCore.QRectF(r.right() - s(10), r.y() + s(8), s(4), r.height() - s(16))
-                fill(p, meter, "TRACK")
-                lit = QtCore.QRectF(meter)
-                lit.setTop(meter.bottom() - meter.height() * bass)
-                fill(p, lit, "B_GREEN")
-        y += tile_h + s(8)
+        # The look, as big as the space allows, with what is overriding it.
+        foot = s(76)
+        look_h = max(s(40), self.height() - y - foot)
+        holds = [label for on, label in ((snap["blackout"], "BLACKOUT"), (snap["strobe"], "STROBE"),
+                                         (snap["chase"], "RAINBOW"), (snap["auto"], "AUTO")) if on]
+        badge_font = font(11, 800, 0.1)
+        bx = x0 + w
+        for label in holds:
+            bw = QtGui.QFontMetrics(badge_font).horizontalAdvance(label) + s(16)
+            bx -= bw
+            hot = label in ("BLACKOUT", "STROBE")
+            r = QtCore.QRectF(bx, y + s(2), bw, s(20))
+            fill(p, r, "RESERVED" if hot else "B_GREEN")
+            text(p, r, label, "BG", badge_font, QtCore.Qt.AlignmentFlag.AlignCenter)
+            bx -= s(4)
+        text(p, QtCore.QRectF(x0, y, w, s(14)), "LOOK", "DIM", font(10, 700, 0.12))
+        text_fit(p, QtCore.QRectF(x0, y + s(14), w, look_h - s(14)), snap["look_name"].upper(), "INK",
+                 min(56, look_h / s(1) * 0.7), 800, floor=0.4)
+        y += look_h
 
-        # The ceiling's colour and brightness.
-        rgb = live.rgb if fresh else (0, 0, 0)
-        level = live.brightness if fresh else self._brightness()
-        swatch = QtGui.QColor.fromRgbF(*rgb)
-        r = QtCore.QRectF(x0, y, s(64), colour_h)
-        fill(p, r, swatch if fresh and max(rgb) > 0.02 else COLOR["DISPLAY_OFF"])
-        label = (f"CEILING · {self.model.effect.name.upper()} · BRIGHTNESS {level * 100:.0f}%")
-        text_fit(p, QtCore.QRectF(r.right() + s(10), y, w - r.width() - s(10), s(18)), label, "INK",
-                 11.5, 700, 0.06, floor=0.75)
-        bar = QtCore.QRectF(r.right() + s(10), y + s(22), w - r.width() - s(10), s(6))
+        # Brightness: the mod wheel. Never fully dark, so the bar starts at the floor.
+        level = snap["brightness"]
+        text(p, QtCore.QRectF(x0, y, w, s(14)), f"BRIGHTNESS {level * 100:.0f}% · MOD WHEEL",
+             "DIM", font(10, 700, 0.12))
+        bar = QtCore.QRectF(x0, y + s(16), w, s(6))
         fill(p, bar, "TRACK")
         done = QtCore.QRectF(bar)
-        done.setWidth(bar.width() * max(0.0, min(1.0, level)))
-        fill(p, done, "RING")
-        y += colour_h + s(10)
+        done.setWidth(bar.width() * (0.06 + 0.94 * level))
+        fill(p, done, "B_GREEN")
+        y += s(28)
 
-        # The room lighting.
-        fill(p, QtCore.QRectF(x0, y, w, s(2)), "RULE_IN")
-        y += s(6)
-        summary = self.room()
-        cap = font(10, 700, 0.12)
-        text(p, QtCore.QRectF(x0, y, s(60), s(16)), "ROOM", "B_GREEN", cap)
-        if summary is None:
-            text(p, QtCore.QRectF(x0 + s(60), y, w - s(60), s(16)),
-                 "DMX OFF · START THE PANEL WITH --DMX TO DRIVE THE ROOM", "DIM", font(10.5, 600, 0.06))
-            return
-        x = x0 + s(60)
-        f = font(10.5, 700, 0.04)
-        line_y = y
-        for item, state in summary["health"]:
-            label = item.upper()
-            iw = QtGui.QFontMetrics(f).horizontalAdvance(label) + s(26)
-            if x + iw > x0 + w:
-                x, line_y = x0 + s(60), line_y + s(18)
-            fill(p, QtCore.QRectF(x, line_y + s(4), s(8), s(8)), self.STATE[state])
-            text(p, QtCore.QRectF(x + s(13), line_y, iw - s(13), s(16)), label, "INK", f)
-            x += iw
-        line_y += s(20)
-        r, g, b = summary["color"]
-        colour = "FOLLOWS CEILING" if summary["follow"] else f"FIXED RGB {r*100:.0f}/{g*100:.0f}/{b*100:.0f}"
-        text(p, QtCore.QRectF(x0 + s(60), line_y, w - s(60), s(16)),
-             f"LEVEL {summary['master']*100:.0f}% · {colour} · MOVE {summary['movement'].upper()}",
-             "DIM", font(10.5, 600, 0.04))
-
-    def _brightness(self):
-        setting = self.model.setting("brightness", "global")
-        return setting.value if setting is not None else 0.0
+        live = self.live
+        bpm = live.bpm() if live is not None and live.fresh() else None
+        tempo = f"{bpm:.0f} BPM" if bpm else ("CUES LIVE" if snap["cues"] else "NO CEILING CUES")
+        text_fit(p, QtCore.QRectF(x0, y, w, s(16)),
+                 f"PHONE {self.host.upper()} · SETUP PIN {snap['pin']} · {tempo}", "INK", 10.5, 700, 0.06,
+                 floor=0.7)
+        text_fit(p, QtCore.QRectF(x0, y + s(18), w, s(16)),
+                 "B1-4 LOOK · B5 RAINBOW · B6 STROBE · B7 BLACKOUT · B8 AUTO · PITCH FLASH", "DESC",
+                 10, 600, 0.06, floor=0.7)
 
 
-class ModeBar(Section):
-    """Bottom bar: which surface the MPK drives, and how to switch. Painted like the joystick row."""
-
-    def __init__(self, model, room_shown):
-        super().__init__(model)
-        self.room_shown = room_shown
-
-    def paintEvent(self, _):
-        p = QtGui.QPainter(self)
-        self.ground(p)
-        fill(p, QtCore.QRectF(0, 0, self.width(), s(2)), "RULE")
-        room = self.room_shown()
-        half = self.width() / 2
-        for i, (label, active, colour) in enumerate((("CEILING", not room, "A_RED"),
-                                                      ("ROOM LIGHTING", room, "B_GREEN"))):
-            rect = QtCore.QRectF(i * half, s(2), half, self.height() - s(2))
-            if active:
-                fill(p, QtCore.QRectF(rect.x(), rect.y(), rect.width(), s(3)), colour)
-            text(p, rect, label, colour if active else "DIM", font(11.5, 800 if active else 600, 0.12),
-                 QtCore.Qt.AlignmentFlag.AlignCenter)
-        text(p, QtCore.QRectF(s(16), s(2), half, self.height() - s(2)), "B7+B8 OR F8", "DESC",
-             font(10, 600, 0.1))
-
-    def mousePressEvent(self, event):
-        if self.on_click is not None:
-            self.on_click()
-
-    on_click = None
-
-
-class PreviewPane(Section):
-    """The effect name, preset tag, description, and a still picture of the effect.
-
-    The picture is a 24x8 grid rendered offline from the real effect (gen_catalog.py), so it
-    costs nothing to draw and never animates. While an effect is armed it shows *that* effect,
-    which is the point of the two-tap: see it before it goes live.
-    """
+class EffectLine(Section):
+    """The ceiling effect in one band: name, preset tag and description. While an effect is armed
+    it names that effect and which pad confirms it."""
 
     def paintEvent(self, _):
         m = self.model
@@ -568,7 +496,6 @@ class PreviewPane(Section):
         width = self.width() - 2 * pad
         armed = m.armed_effect is not None
         preview = m.preview_effect()
-
         name_font = font(21, 800)
         name_w = QtGui.QFontMetrics(name_font).horizontalAdvance(m.effect.name) + s(12)
         text(p, QtCore.QRectF(pad, s(6), name_w, s(26)), m.effect.name, "INK", name_font)
@@ -583,31 +510,9 @@ class PreviewPane(Section):
             tag_colour = "RESERVED" if m.modified else "DIM"
         text(p, QtCore.QRectF(pad + name_w, s(6), width - name_w, s(26)), tag, tag_colour,
              font(11.5, 700, 0.08))
-        text(p, QtCore.QRectF(pad, s(32), width, s(16)), m.effect.description, "DESC",
-             font(11, 400))
-
-        caption = "PREVIEW · NOT LIVE YET" if armed else "PREVIEW"
-        cap_font = font(10, 600, 0.16)
-        cap_w = QtGui.QFontMetrics(cap_font).horizontalAdvance(caption) + s(14)
-        text(p, QtCore.QRectF(pad, s(52), cap_w, s(14)), caption, "DIM", cap_font)
-        note = (f"{preview.name.upper()} · STILL FRAME · TAP PAD {self._pad_number(preview)} TO GO LIVE"
-                if armed else "THE LIVE EFFECT · STILL FRAME")
-        text(p, QtCore.QRectF(pad + cap_w, s(52), width - cap_w, s(14)), note,
-             "A_RED" if armed else "DESC", font(10.5, 400, 0.06))
-
-        top = s(70)
-        grid = QtCore.QRectF(pad, top, width, max(s(40), self.height() - top - s(8)))
-        cells = getattr(preview, "preview", None)
-        gap = s(2)
-        cw = (grid.width() - (PREVIEW_COLS - 1) * gap) / PREVIEW_COLS
-        ch = (grid.height() - (PREVIEW_ROWS - 1) * gap) / PREVIEW_ROWS
-        for row in range(PREVIEW_ROWS):
-            for col in range(PREVIEW_COLS):
-                colour = "#000000" if not cells else cells[row][col]
-                rect = QtCore.QRectF(grid.x() + col * (cw + gap), grid.y() + row * (ch + gap),
-                                     cw, ch)
-                dark = QtGui.QColor(colour)
-                fill(p, rect, COLOR["DISPLAY_OFF"] if dark.value() < 12 else dark)
+        desc = preview.description if armed else m.effect.description
+        text(p, QtCore.QRectF(pad, s(32), width, s(16)), desc, "DESC", font(11, 400))
+        fill(p, QtCore.QRectF(pad, self.height() - s(2), width, s(2)), "RULE_IN")
 
     def _pad_number(self, effect):
         pads = self.model.effect_pads()
@@ -615,6 +520,64 @@ class PreviewPane(Section):
             if item is not None and item.index == effect.index:
                 return slot + 1
         return "?"
+
+
+class FixturePanel(Section):
+    """Every patched fixture as a tile: its live colour and level, name and DMX address, grouped
+    wash / beam / fx. A dark tile that should be lit is the first thing to look at."""
+
+    GROUP_NAMES = {"wash": "WASH", "beam": "BEAMS", "fx": "EFFECTS"}
+
+    def __init__(self, model):
+        super().__init__(model)
+        self.room = None
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        self.ground(p)
+        pad = s(16)
+        width = self.width() - 2 * pad
+        y = s(6)
+        text(p, QtCore.QRectF(pad, y, width, s(14)), "FIXTURES · LIVE OUTPUT", "DIM", font(10, 600, 0.16))
+        y += s(20)
+        if self.room is None:
+            text(p, QtCore.QRectF(pad, y, width, s(16)), "NO ROOM LIGHTING", "DESC", font(11, 400))
+            return
+        fixtures = self.room.snapshot()["fixtures"]
+        if not fixtures:
+            text(p, QtCore.QRectF(pad, y, width, s(16)), "NO FIXTURES · ADD THEM ON THE PHONE PAGE",
+                 "DESC", font(11, 400))
+            return
+        groups = [g for g in ("wash", "beam", "fx") if any(f["group"] == g for f in fixtures)]
+        label_w = s(64)
+        cols = max(4, max(sum(1 for f in fixtures if f["group"] == g) for g in groups))
+        cols = min(cols, 8)
+        gap = s(4)
+        rows_needed = sum((sum(1 for f in fixtures if f["group"] == g) + cols - 1) // cols for g in groups)
+        tile_h = min(s(64), (self.height() - y - s(6) - gap * (rows_needed - 1)) / max(1, rows_needed))
+        tile_w = (width - label_w - gap * (cols - 1)) / cols
+        for g in groups:
+            members = [f for f in fixtures if f["group"] == g]
+            text(p, QtCore.QRectF(pad, y, label_w, s(16)), self.GROUP_NAMES[g], "DIM", font(10, 700, 0.12))
+            for k, f in enumerate(members):
+                r = QtCore.QRectF(pad + label_w + (k % cols) * (tile_w + gap),
+                                  y + (k // cols) * (tile_h + gap), tile_w, tile_h)
+                self._tile(p, r, f)
+            y += ((len(members) + cols - 1) // cols) * (tile_h + gap)
+
+    def _tile(self, p, r, f):
+        level = max(0.0, min(1.0, f["level"])) if f["enabled"] else 0.0
+        rgb = [max(0.0, min(1.0, c)) * level for c in f["rgb"]]
+        lit = QtGui.QColor.fromRgbF(*rgb)
+        fill(p, r, COLOR["DISPLAY_OFF"] if level < 0.02 else lit)
+        ink = "BG" if level > 0.02 and lit.lightnessF() > 0.55 else "INK"
+        inner = r.adjusted(s(6), s(4), -s(6), -s(4))
+        text_fit(p, QtCore.QRectF(inner.x(), inner.y(), inner.width(), s(15)), f["name"], ink,
+                 11, 700, floor=0.7)
+        note = f"DMX {f['address']}" if f["enabled"] else "OFF"
+        if inner.height() > s(30):
+            text(p, QtCore.QRectF(inner.x(), inner.bottom() - s(14), inner.width(), s(14)),
+                 f"{note} · {level * 100:.0f}%", ink, font(9.5, 600, 0.06))
 
 
 class KeyStrip(Section):
@@ -770,19 +733,21 @@ class PanelWindow(QtWidgets.QWidget):
         self.pulse = Pulse()
         self.pulse.setParent(self.status)
         self.caption_a = BankCaption(model, "A", "BANK A", self._bank_a_hint)
-        self.caption_b = BankCaption(model, "B", "BANK B", "TOGGLES · PRESETS · PAGE · TRIGGER")
+        self.caption_b = BankCaption(model, "B", "BANK B", self._bank_b_hint)
         self.bank_a = PadGrid(model, "A", self._pad_label)
         self.bank_b = PadGrid(model, "B", self._pad_label)
         import live as live_mod
         self.live = live_mod.LiveState()
         if hasattr(link, "outbox"):
             link.on_live = self.live.feed       # the link polls cues while this is set
-        self.room_summary = lambda: None        # main.py points this at the room page
-        self.room_shown = lambda: False
-        self.reserved = LiveBlock(model, self.live, lambda: self.room_summary())
-        self._live_version = -1
+        self.room = None                        # dmx.room.Room, set by attach_room
+        self.router = None
+        self.send = model.apply                 # keyboard pads go where MPK pads would
+        self.room_status = RoomStatus(model, self.live)
         self.knobs = [KnobCell(model, i) for i in range(8)]
-        self.preview = PreviewPane(model)
+        self.effect_line = EffectLine(model)
+        self.fixtures = FixturePanel(model)
+        self._palette_sent = None
         self.keys = KeyStrip(model)
         self.lane = MessageLane(model, lambda: midi_status()[0])
         self.joy = JoyRow(model)
@@ -794,7 +759,7 @@ class PanelWindow(QtWidgets.QWidget):
         left.addWidget(self.bank_a)
         left.addWidget(self.caption_b)
         left.addWidget(self.bank_b)
-        left.addWidget(self.reserved, 1)
+        left.addWidget(self.room_status, 1)
 
         knob_grid = QtWidgets.QGridLayout()
         knob_grid.setContentsMargins(0, 0, 0, 0)
@@ -808,7 +773,8 @@ class PanelWindow(QtWidgets.QWidget):
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
         right.addWidget(self.knob_holder)
-        right.addWidget(self.preview, 1)
+        right.addWidget(self.effect_line)
+        right.addWidget(self.fixtures, 1)
         right.addWidget(self.keys)
 
         middle = QtWidgets.QHBoxLayout()
@@ -848,9 +814,19 @@ class PanelWindow(QtWidgets.QWidget):
         self._tick = QtCore.QTimer(self)
         self._tick.timeout.connect(self._refresh)
         self._tick.start(250)
-        self._live_tick = QtCore.QTimer(self)
-        self._live_tick.timeout.connect(self._refresh_live)
-        self._live_tick.start(int(1000 / REPAINT_HZ))
+        self._room_tick = QtCore.QTimer(self)
+        self._room_tick.timeout.connect(self._refresh_room)
+        self._room_tick.start(100)
+
+    def attach_room(self, room, router):
+        """Room lighting on: Bank B shows the room looks, the bottom panes show the room."""
+        self.room, self.router = room, router
+        self.room_status.room = room
+        self.fixtures.room = room
+        self.send = router.send
+        room.listen(lambda: self.bridge.changed.emit("room"))
+        self._refit()
+        self._on_change("room")
 
     # -- geometry -----------------------------------------------------------------
     def resizeEvent(self, event):
@@ -872,6 +848,7 @@ class PanelWindow(QtWidgets.QWidget):
         self.bank_b.setFixedHeight(int(s(137) + spare * 0.25))
         self.knob_holder.setFixedHeight(int(s(336) + spare * 0.35))
         self.keys.setFixedHeight(int(s(56)))
+        self.effect_line.setFixedHeight(int(s(56)))
         self.bottom_holder.setFixedHeight(int(s(34)))
         # Child sizes settle after this event, so fit the type once the layout has run.
         QtCore.QTimer.singleShot(0, self._refit)
@@ -936,18 +913,32 @@ class PanelWindow(QtWidgets.QWidget):
             hint += f" · {m.effect_page + 1}/{m.effect_pages()}"
         return hint
 
+    def _room_owns_b(self):
+        return self.room is not None and not (self.router is not None and self.router.extras)
+
+    def _bank_b_hint(self):
+        if self.room is None:
+            return "TOGGLES · PRESETS · PAGE · TRIGGER"
+        if self._room_owns_b():
+            return "ROOM LIGHTS · HOLD A8 FOR CEILING EXTRAS"
+        return "CEILING EXTRAS · RELEASE A8 FOR THE ROOM"
+
     def _pad_label(self, bank, slot):
         """(label, state line, appearance) for one pad."""
         m = self.model
+        if bank == "B" and self._room_owns_b():
+            return self.room.pad_states()[slot]
         if bank == "A":
             if slot == model_mod.STROBE_PAD:
                 rate = m.setting(model_mod.RESERVED_KNOB, "global")
                 bpm = int(rate.value) if rate else 0
                 return "Strobe", f"HOLD · {bpm}", "reserved"   # BPM is on K1; the pad is narrow
             if slot == model_mod.NEXT_PAGE_PAD:
-                if m.effect_pages() > 1:
-                    return "More", f"{m.effect_page + 1}/{m.effect_pages()}", "idle"
-                return "More", "1/1", "idle"
+                page = f"{m.effect_page + 1}/{max(1, m.effect_pages())}"
+                if self.room is not None:
+                    extras = self.router is not None and self.router.extras
+                    return "More", "EXTRAS" if extras else f"{page} · HOLD", "on" if extras else "idle"
+                return "More", page, "idle"
             effect = m.effect_pads()[slot]
             if effect is None:
                 return None, None, "empty"
@@ -989,7 +980,10 @@ class PanelWindow(QtWidgets.QWidget):
         if topic in ("pads", "effect", "page", "presets", "preview"):
             self._dirty.update((self.bank_a, self.bank_b, self.caption_a, self.lane))
         if topic in ("effect", "preview", "presets"):
-            self._dirty.add(self.preview)
+            self._dirty.add(self.effect_line)
+        if topic == "room":
+            self._refit()
+            self._dirty.update((self.bank_a, self.bank_b, self.caption_b, self.room_status))
         if topic in ("page", "presets"):
             self._dirty.update((self.caption_b, self.status))
         if topic == "joystick":
@@ -1002,16 +996,25 @@ class PanelWindow(QtWidgets.QWidget):
             widget.update()
         self._dirty.clear()
 
-    def _refresh_live(self):
-        """Repaint the live block when a cue arrives or the kick lamp is still fading; the room
-        line changes slowly, so it rides along at most four times a second."""
-        live = self.live
-        now = time.monotonic()
-        if (live.version != self._live_version or live.kick_flash() > 0
-                or now - getattr(self, "_live_painted", 0) > 0.25):
-            self._live_version = live.version
-            self._live_painted = now
-            self.reserved.update()
+    def _refresh_room(self):
+        """Ten times a second: the room panes follow the live output; the ceiling palette goes
+        to the room so the PARs wear the ceiling's colours."""
+        if self.room is None:
+            if self.live.version != getattr(self, "_live_version", -1):
+                self._live_version = self.live.version
+                self.room_status.update()
+            return
+        self.room_status.update()
+        self.fixtures.update()
+        palette = self.model.setting("palette", "global")
+        index = int(palette.value) if palette is not None else None
+        if index != self._palette_sent and index is not None and index < len(self.model.palettes):
+            self._palette_sent = index
+            colors = []
+            for c in self.model.palettes[index].get("colors", []):
+                q = QtGui.QColor(c)
+                colors.append((q.redF(), q.greenF(), q.blueF()))
+            self.room.set_palette(colors)
 
     def _refresh(self):
         """Slow tick: status text, the highlight fading, and the arming and exit countdowns."""
@@ -1032,7 +1035,7 @@ class PanelWindow(QtWidgets.QWidget):
             self.bank_a.update()                # countdown on the armed pad and in the lane
             self.lane.update()
             if m.expire_arm():
-                self.preview.update()
+                self.effect_line.update()
         elif m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S + 0.3:
             self.lane.update()
 
@@ -1093,4 +1096,4 @@ class PanelWindow(QtWidgets.QWidget):
     def _pad_key(self, bank, index, pressed):
         """A key behaves exactly like the pad: press and release, so holds still work."""
         from midi_in import Pad
-        self.model.apply(Pad(bank, index, pressed, 100 if pressed else 0))
+        self.send(Pad(bank, index, pressed, 100 if pressed else 0))

@@ -1,0 +1,10 @@
+{
+  "name": "KeoBin laser (16 ch)",
+  "group": "fx",
+  "channels": ["dimmer", "color_wheel", "fixed:0", "fixed:0", "fixed:0", "fixed:0", "fixed:2", "fixed:128",
+               "fixed:0", "fixed:0", "fixed:0", "fixed:0", "fixed:64", "fixed:64", "fixed:0", "fixed:0"],
+  "dimmer_range": [10, 255],
+  "color_wheel": [[5, [1, 1, 1]], [15, [1, 0, 0]], [25, [0, 0, 1]], [35, [1, 0, 1]],
+                  [45, [0, 1, 1]], [55, [1, 1, 0]], [65, [0, 1, 0]]],
+  "notes": "Ch1 0 = off, 10-255 = on and dimmed. Ch4/5 pattern group/number, ch7 speed, ch8 size, ch13/14 position: edit the fixed values to pick a pattern."
+}

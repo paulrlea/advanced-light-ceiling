@@ -21,8 +21,7 @@ command per line:
     state                      live values only, ending with "# end"
     ping                       "ok"
     dmx                        versioned fixture cue snapshot (Control/dmx/README.md)
-    dmxpreview <JSON>           simulator-only patch + 512-byte frame for the fixture map
-    dmxpreview                 inspect the map's source and current frame as hex
+    dmxpreview                 the fixture map's current 512-byte frame as hex
     save                       refused: the Teensy owns saved state
 
 The `list` reply, one item per line (fields after the numbers are separated by " | "):

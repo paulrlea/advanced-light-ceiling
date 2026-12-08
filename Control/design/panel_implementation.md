@@ -103,8 +103,8 @@ are the two `stretch: 1` items. At 720p that is ~284 and ~180 respectively.
 QVBoxLayout(margins 0, spacing 0)
 ├ StatusStrip            fixed 34 + bottom rule
 ├ QHBoxLayout stretch 1
-│ ├ QVBoxLayout width 552   ─ BankCaption A / PadGrid A / BankCaption B / PadGrid B / LiveBlock(stretch 1)
-│ └ QVBoxLayout stretch 1   ─ KnobGrid(fixed 336) / DisplayPane(stretch 1) / KeyStrip(fixed 56)
+│ ├ QVBoxLayout width 552   ─ BankCaption A / PadGrid A / BankCaption B / PadGrid B / RoomStatus(stretch 1)
+│ └ QVBoxLayout stretch 1   ─ KnobGrid(fixed 336) / EffectLine(fixed 56) / FixturePanel(stretch 1) / KeyStrip(fixed 56)
 └ QHBoxLayout            ─ MessageLane(width 552) / JoyRow(stretch 1), fixed 34 + top rule
 ```
 
@@ -411,3 +411,14 @@ Add a `--screenshot` run per state in §7 and diff against the artboards.
   (`dmx/widgets.py`), so both pages are one component set.
 - A painted **ModeBar** at the bottom says whether the MPK drives the ceiling or the room
   (B7+B8 / F8); the status strip shows `ROOM · <page>` while the room page is up.
+
+## 2026-12-08 party DMX
+
+- The LiveBlock (kick counter) and the still preview grid are gone. Bottom left is **RoomStatus**:
+  the room look in big type, Rainbow/Strobe/Blackout/Auto badges, brightness (mod wheel), adapter
+  state, phone address, setup PIN and tempo. Bottom right is the **EffectLine** (effect name,
+  preset, description, armed target) over the **FixturePanel**: one tile per fixture in its live
+  colour and level, grouped Wash / Beams / Effects.
+- With `--dmx`, Bank B shows the room looks (`Room.pad_states()`); while A8 is held it shows the
+  ceiling's Bank B again and the caption says CEILING EXTRAS. The ModeBar, F8/F9 and the room
+  dialog are gone: the room has no mode to switch into.

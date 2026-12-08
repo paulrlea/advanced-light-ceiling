@@ -240,24 +240,15 @@ class Simulator(QtWidgets.QMainWindow):
 
     def _dispatch(self, word, rest):
         if word == "dmxpreview":
-            if not rest:
-                source = "panel" if self.fixture_map.remote_mode else "local"
-                return f"# dmxpreview 1 {source} {self.fixture_map.frame.hex()}"
-            try:
-                self.fixture_map.receive(rest)
-            except (ValueError, KeyError, TypeError) as exc:
-                return f"err dmxpreview {exc}"
-            return "ok dmxpreview"
+            return f"# dmxpreview 1 local {self.fixture_map.frame.hex()}"
         if word == "dmx":
             seq, hits, age, bass, r, g, b = self.engine.dmx_cue()
             color = self.engine.color()
             # Process identity changes on restart; monotonic milliseconds wrap like firmware.
             stamp = int(time.monotonic() * 1000) & 0xffffffff
-            samples = self.engine.sample_colors(self.fixture_map.par_points())
-            spatial = " ".join(f"{value:.3f}" for rgb in samples for value in rgb)
-            return (f"# dmx 2 sim-{id(self):x} {stamp} {seq} {hits} "
+            return (f"# dmx 1 sim-{id(self):x} {stamp} {seq} {hits} "
                     f"{age:.3f} {bass:.3f} {r:.3f} {g:.3f} {b:.3f} "
-                    f"{self.effect_combo.currentIndex()} {color['active']} {self.brightness.value()/100:.3f} {spatial}")
+                    f"{self.effect_combo.currentIndex()} {color['active']} {self.brightness.value()/100:.3f}")
         if word == "ping":
             return "ok"
         if word == "list":

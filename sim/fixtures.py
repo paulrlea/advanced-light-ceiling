@@ -11,20 +11,25 @@ import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "Control"))
-from dmx.config import laser_fixture, default_config, validate, number, sample_plan
-from dmx.engine import Engine, SCENES, WHEEL, MOVEMENTS
+from dmx.config import default_config, new_fixture, number
+from dmx.engine import Engine, LOOKS, LOOK_NAMES
 from dmx import profiles
 
 
 def fixture_key(fixture):
-    return f"{fixture['kind']}:{fixture['address']}"
+    return f"{fixture['profile']}:{fixture['address']}"
+
+
+def moves(fixture):
+    jobs = profiles.get(fixture["profile"])["channels"]
+    return "pan" in jobs or "tilt" in jobs
 
 
 def placement(index, fixture, width, depth):
-    if fixture["kind"] == "laser":
+    if fixture["group"] == "fx":
         return dict(x=width/2, y=depth*0.15, height=240.0, yaw=0.0,
                     pitch=0.0, beam=20.0, pan_span=60.0, tilt_span=40.0)
-    scanner = fixture["kind"] == "scanner"
+    scanner = moves(fixture)
     points = [(0.12, 0.12), (0.88, 0.12), (0.12, 0.88), (0.88, 0.88),
               (0.3, 0.08), (0.7, 0.08)]
     x, y = points[index % len(points)]
@@ -70,26 +75,26 @@ def hit_point(pose, pan, tilt, room, scanner=True):
 
 
 def decode(fixture, frame):
+    """(level, rgb, pan, tilt) from the fixture's channels, read through its profile."""
+    profile = profiles.get(fixture["profile"])
     offset = fixture["address"] - 1
-    values = frame[offset:offset+profiles.channels(fixture["kind"])]
-    if profiles.is_color(fixture["kind"]):
-        layout = profiles.PROFILES[fixture["kind"]]["layout"]
-        v = {c: values[i]/255 for i, c in enumerate(layout)}
-        w = v.get("w", 0)
-        rgb = tuple(min(1, v[c]+w) for c in "rgb")
-        if "dim" in layout:
-            return v["dim"], rgb, 0.5, 0.5
-        peak = max(rgb)
-        return peak, (tuple(c/peak for c in rgb) if peak else rgb), 0.5, 0.5
-    if fixture["kind"] == "laser":
-        colors = (("white",(1,1,1)),("red",(1,0,0)),("blue",(0,0,1)),("pink",(1,0,1)),
-                  ("cyan",(0,1,1)),("yellow",(1,1,0)),("green",(0,1,0)))
-        color = min(colors, key=lambda item: abs(fixture["color_"+item[0]]-values[1]))[1]
-        return (max(0, (values[0]-10)/245) if values[0]>=10 else 0), color, 0.5, 0.5
-    span = fixture["dimmer_open"]-fixture["dimmer_closed"]
-    level = (values[1]-fixture["dimmer_closed"])/span if span else 0
-    color = min(WHEEL, key=lambda item: abs(item[0]-values[2]))[1]
-    return max(0, min(1, level)), color, (values[5]*256+values[6])/65535, (values[7]*256+values[8])/65535
+    v = {}
+    for i, job in enumerate(profile["channels"]):
+        if offset + i < 512 and job not in v:
+            v[job] = frame[offset + i]
+    w = v.get("white", 0) / 255
+    rgb = tuple(min(1.0, v.get(c, 0) / 255 + w) for c in ("red", "green", "blue"))
+    if "color_wheel" in v:
+        rgb = min(profile["color_wheel"], key=lambda slot: abs(slot[0] - v["color_wheel"]))[1]
+    if "dimmer" in v:
+        low, high = profile.get("dimmer_range", [0, 255])
+        level = 0.0 if v["dimmer"] < low or high <= low else (v["dimmer"] - low) / (high - low)
+    else:
+        level = max(rgb)
+        rgb = tuple(c / level for c in rgb) if level else rgb
+    pan = (v.get("pan", 128) * 256 + v.get("pan_fine", 0)) / 65535
+    tilt = (v.get("tilt", 128) * 256 + v.get("tilt_fine", 0)) / 65535
+    return max(0.0, min(1.0, level)), tuple(rgb), pan, tilt
 
 
 class MapCanvas(QtWidgets.QWidget):
@@ -164,7 +169,7 @@ class MapCanvas(QtWidgets.QWidget):
             pose = owner.poses[fixture_key(f)]
             level, rgb, pan, tilt = decode(f, owner.frame)
             start = self.point(pose["x"], pose["y"])
-            target, distance = hit_point(pose, pan, tilt, owner.room, f["kind"] == "scanner")
+            target, distance = hit_point(pose, pan, tilt, owner.room, moves(f))
             end = self.point(target[0], target[1])
             color = QtGui.QColor.fromRgbF(*(min(1, max(0, c))**(1/2.2) for c in rgb))
             if owner.show_trails.isChecked() and level > 0.001:
@@ -193,7 +198,7 @@ class MapCanvas(QtWidgets.QWidget):
                 glow.setColorAt(1, fill)
                 p.setBrush(QtGui.QBrush(glow))
                 p.drawEllipse(end, radius, radius)
-                if f["kind"] == "scanner":
+                if moves(f):
                     color.setAlpha(round(255*level))
                     p.setPen(QtGui.QPen(color, 2))
                     p.drawLine(start, end)
@@ -208,7 +213,7 @@ class MapCanvas(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor("#ffffff" if index == owner.selection.currentIndex() else "#7791a7"),
                                3 if index == owner.selection.currentIndex() else 1))
             p.setBrush(QtGui.QColor.fromRgbF(*(c*max(0.12, level) for c in rgb)))
-            if profiles.is_color(f["kind"]):
+            if f["group"] == "wash":
                 p.drawEllipse(pos, 9, 9)
             else:
                 p.drawRect(QtCore.QRectF(pos.x()-9, pos.y()-9, 18, 18))
@@ -231,89 +236,44 @@ class FixtureMap(QtWidgets.QWidget):
         self.room = tuple(room)
         self.path = pathlib.Path(path) if path else pathlib.Path.home()/".lightceiling"/"fixture-map.json"
         self.config = default_config()
-        self.config["fixtures"].append(laser_fixture())
-        for f in self.config["fixtures"]:
-            f["enabled"] = True  # simulation only: include both scanners immediately
+        self.config["fixtures"].append(new_fixture("keobin16", "Wall laser", 200))
         self.engine = Engine(self.config)
-        self.engine.update({**SCENES["Groove"], "blackout": False, "master": 1.0})
+        self.config = self.engine.config
         self.frame = bytes(512)
         self.poses = {}
         self.trails = {}
-        self.remote_at = -1e9
-        self.remote_mode = False
         self.last_update = -1e9
         self.ceiling_image = None
         self.ceiling_rect = (0, 0, 1, 1)
         self.ensure_poses()
         root = QtWidgets.QVBoxLayout(self)
-        self.status = QtWidgets.QLabel("Local preview · no hardware output")
+        self.status = QtWidgets.QLabel("Room looks preview · no hardware output")
         root.addWidget(self.status)
         controls = QtWidgets.QHBoxLayout()
-        self.scene = QtWidgets.QComboBox()
-        self.scene.addItems(SCENES)
-        self.scene.setCurrentText("Groove")
-        self.scene.currentTextChanged.connect(self.set_scene)
-        controls.addWidget(QtWidgets.QLabel("Scene"))
-        controls.addWidget(self.scene)
-        self.motion = QtWidgets.QComboBox()
-        self.motion.addItems(MOVEMENTS)
-        self.motion.setCurrentText("Sweep")
-        self.motion.currentTextChanged.connect(lambda text: self.engine.update({"movement": text}))
-        controls.addWidget(self.motion)
-        self.period = QtWidgets.QDoubleSpinBox()
-        self.period.setRange(2, 60)
-        self.period.setValue(8)
-        self.period.setSuffix(" s/cycle")
-        self.period.valueChanged.connect(lambda value: self.engine.update({"period": value}))
-        controls.addWidget(self.period)
-        self.step = QtWidgets.QDoubleSpinBox()
-        self.step.setRange(1, 25)
-        self.step.setValue(5)
-        self.step.setSuffix(" % / kick")
-        self.step.setToolTip("Step size as a percentage of the movement width; reverses at each edge.")
-        self.step.valueChanged.connect(lambda value: self.engine.update({"kick_step": value/100}))
-        controls.addWidget(self.step)
-        self.step.hide()
-        self.motion.currentTextChanged.connect(self.movement_fields)
-        self.blackout = QtWidgets.QCheckBox("Blackout")
-        self.blackout.toggled.connect(lambda value: self.engine.update({"blackout": value}))
-        controls.addWidget(self.blackout)
-        resume = QtWidgets.QPushButton("Use local preview")
-        resume.clicked.connect(self.use_local)
-        controls.addWidget(resume)
+        self.look = QtWidgets.QComboBox()
+        self.look.addItems([LOOK_NAMES[k] for k in LOOKS])
+        self.look.setCurrentText(LOOK_NAMES[self.engine.look])
+        self.look.currentIndexChanged.connect(
+            lambda i: self.engine.set_look(LOOKS[i], time.monotonic()))
+        controls.addWidget(QtWidgets.QLabel("Look"))
+        controls.addWidget(self.look)
+        self.toggles = {}
+        for label, attr in (("Auto", "auto"), ("Rainbow", "chase"), ("Strobe", "strobe"),
+                            ("Blackout", "blackout")):
+            box = QtWidgets.QCheckBox(label)
+            self.toggles[attr] = box
+            if attr == "auto":
+                box.toggled.connect(lambda on: self.engine.set_auto(on, time.monotonic()))
+            else:
+                box.toggled.connect(lambda on, a=attr: setattr(self.engine, a, on))
+            controls.addWidget(box)
+        self.brightness = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.brightness.setRange(0, 100)
+        self.brightness.setValue(round(self.engine.brightness * 100))
+        self.brightness.valueChanged.connect(lambda v: setattr(self.engine, "brightness", v / 100))
+        controls.addWidget(QtWidgets.QLabel("Brightness (mod wheel)"))
+        controls.addWidget(self.brightness, 1)
         root.addLayout(controls)
-        self.follow_panel = QtWidgets.QCheckBox("Follow panel preview when connected")
-        self.follow_panel.setChecked(True)
-        self.follow_panel.toggled.connect(lambda checked: None if checked else self.use_local())
-        root.addWidget(self.follow_panel)
-        self.local_controls = [self.scene, self.motion, self.period, self.step, self.blackout]
-        laser_box = QtWidgets.QGroupBox("Laser - local preview")
-        laser_form = QtWidgets.QGridLayout(laser_box)
-        self.laser_controls = {}
-        specs = (("laser", "Intensity", 100), ("laser_group", "Pattern group", 255),
-                 ("laser_pattern", "Pattern", 255), ("laser_size", "Size", 255),
-                 ("laser_rotation", "Rotation", 127), ("laser_x", "Horizontal", 127),
-                 ("laser_y", "Vertical", 127), ("laser_effect", "Effect", 255),
-                 ("laser_speed", "Speed", 255), ("laser_color", "Fixed color", 69))
-        for i, (key, label, high) in enumerate(specs):
-            widget = QtWidgets.QSpinBox()
-            widget.setRange(0, high)
-            widget.setValue(round(self.engine.settings[key]*(100 if key == "laser" else 1)))
-            widget.valueChanged.connect(lambda value, k=key: self.engine.update(
-                {k: value/100 if k == "laser" else value}))
-            self.laser_controls[key] = widget
-            laser_form.addWidget(QtWidgets.QLabel(label), i//5*2, i%5)
-            laser_form.addWidget(widget, i//5*2+1, i%5)
-        follow = QtWidgets.QCheckBox("Match ceiling color")
-        follow.setChecked(True)
-        follow.toggled.connect(lambda value: self.engine.update({"laser_follow": value}))
-        self.laser_controls["laser_follow"] = follow
-        laser_form.addWidget(follow, 4, 0, 1, 2)
-        hint = QtWidgets.QLabel("Wall laser is in the fixture list. Pattern preview is approximate; no hardware output.")
-        hint.setWordWrap(True)
-        laser_form.addWidget(hint, 4, 2, 1, 3)
-        self.local_controls.extend(self.laser_controls.values())
-        root.addWidget(laser_box)
         middle = QtWidgets.QHBoxLayout()
         self.canvas = MapCanvas(self)
         middle.addWidget(self.canvas, 1)
@@ -377,23 +337,13 @@ class FixtureMap(QtWidgets.QWidget):
         index = max(0, self.selection.currentIndex())
         return self.poses[fixture_key(self.config["fixtures"][index])]
 
-    def par_points(self):
-        # Same plan as the panel sends the Teensy, with map positions in place of sample X/Y, so
-        # row-sampling fixtures preview the way they will run.
-        # A row fixture's row is a ceiling setting (sample Y), not where the fixture hangs.
-        def where(f):
-            pose = self.poses[fixture_key(f)]
-            return pose["x"], (f["sample_y"] if f.get("sample_row") else pose["y"])
-        points, _ = sample_plan(self.config, where)
-        return points or [(self.room[0]/2, self.room[1]/2)]
-
     def refresh_fields(self, *_):
         pose = self.current_pose()
         for key, widget in self.fields.items():
             widget.blockSignals(True)
             widget.setValue(pose[key])
             widget.blockSignals(False)
-        scanner = self.config["fixtures"][max(0, self.selection.currentIndex())]["kind"] == "scanner"
+        scanner = moves(self.config["fixtures"][max(0, self.selection.currentIndex())])
         self.fields["pan_span"].setEnabled(scanner)
         self.fields["tilt_span"].setEnabled(scanner)
         self.canvas.update()
@@ -403,47 +353,8 @@ class FixtureMap(QtWidgets.QWidget):
         self.clear_trails()
         self.canvas.update()
 
-    def set_scene(self, text):
-        self.engine.update(SCENES[text])
-        self.motion.setCurrentText(SCENES[text]["movement"])
-        self.period.setValue(SCENES[text]["period"])
-
-    def movement_fields(self, text):
-        self.step.setVisible(text == "Kick step")
-        self.period.setVisible(text != "Kick step")
-
-    def use_local(self):
-        self.follow_panel.blockSignals(True)
-        self.follow_panel.setChecked(False)
-        self.follow_panel.blockSignals(False)
-        self.remote_mode = False
-        self.config = self.engine.config
-        self.patch_changed()
-        self.clear_trails()
-
-    def patch_changed(self):
-        self.ensure_poses()
-        self.selection.blockSignals(True)
-        self.selection.clear()
-        self.selection.addItems([f["name"] for f in self.config["fixtures"]])
-        self.selection.blockSignals(False)
-        self.refresh_fields()
-
-    def receive(self, payload, now=None):
-        data = json.loads(payload)
-        config = validate(data["config"])
-        values = data["frame"]
-        if len(values) != 512 or any(type(v) is not int or not 0 <= v <= 255 for v in values):
-            raise ValueError("Expected 512 DMX bytes")
-        if not self.follow_panel.isChecked():
-            return
-        if config != self.config:
-            self.config = config
-            self.patch_changed()
-            self.clear_trails()
-        self.frame = bytes(values)
-        self.remote_at = time.monotonic() if now is None else now
-        self.remote_mode = True
+    def set_palette(self, colors):
+        self.engine.set_palette(colors)
 
     def advance(self, cue, image, rect, room, now=None):
         now = time.monotonic() if now is None else now
@@ -457,30 +368,16 @@ class FixtureMap(QtWidgets.QWidget):
             self.fields["y"].setMaximum(room[1])
             self.refresh_fields()
         self.engine.cue.feed(cue, now)
-        if self.remote_mode:
-            stale = now-self.remote_at > 1
-            if stale:
-                # Keep geometry but suppress beams; never silently switch to a different show.
-                data = bytearray(self.frame)
-                for f in self.config["fixtures"]:
-                    if f["kind"] == "scanner":
-                        data[f["address"]] = f["dimmer_closed"]
-                    else:
-                        start = f["address"]-1
-                        data[start:start+profiles.channels(f["kind"])] = bytes(profiles.channels(f["kind"]))
-                self.frame = bytes(data)
-            self.status.setText("Panel DMX frames · " + ("stale — beams dark" if stale else "live preview · no hardware output"))
-        else:
-            self.frame = self.engine.render(now)
-            self.status.setText("Local DMX engine · PARs follow nearby ceiling pixels · no hardware output")
-        for widget in self.local_controls:
-            widget.setEnabled(not self.remote_mode)
+        self.frame = self.engine.render(now)
+        look = LOOK_NAMES[self.engine.current_look()]
+        self.status.setText(f"Room look: {look}{' (Auto)' if self.engine.auto else ''} · "
+                            "colours from the ceiling palette · no hardware output")
         for f in self.config["fixtures"]:
             key = fixture_key(f)
             level, _, pan, tilt = decode(f, self.frame)
             if level <= 0.001:
                 self.trails.pop(key, None)
-            elif f["kind"] == "scanner":
+            elif moves(f):
                 target, _ = hit_point(self.poses[key], pan, tilt, self.room)
                 self.trails.setdefault(key, collections.deque(maxlen=90)).append(target[:2])
         if self.isVisible():

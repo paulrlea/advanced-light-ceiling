@@ -1,88 +1,84 @@
-"""Ceiling/DMX routing, with a B7+B8 mode chord and release ownership."""
-from midi_in import Pad, Wheel, Joy, Disconnected
+"""Splits the MPK between the ceiling and the room.
+
+- Bank A, knobs, joystick and keys: the ceiling (model.apply), as before.
+- Bank B and the wheels: the room (Room.apply), always live: no mode to switch into.
+- Hold pad A8 ("More") for HOLD_S: until it is released, Bank B goes to the ceiling instead,
+  for its toggles, presets, knob paging and effect trigger. A plain tap on A8 still pages
+  effects, delivered on release.
+
+A pad's release always goes to whoever got its press, so a hold can never get stuck.
+"""
+import time
+
+from midi_in import Pad, Wheel, Disconnected
+
+MORE = ("A", 7)
+HOLD_S = 1.0
 
 
-class ModeRouter:
-    def __init__(self, is_room, toggle, ceiling, room, available=lambda: True):
-        self.is_room, self.toggle = is_room, toggle
-        self.ceiling, self.room = ceiling, room
-        self.held = set()
+class PartyRouter:
+    def __init__(self, ceiling, room=None, clock=time.monotonic, on_change=lambda: None):
+        self.ceiling = ceiling
+        self.room = room            # None when the panel runs without DMX
+        self.clock = clock
+        self.on_change = on_change
         self.owners = {}
-        self.pending = {}
-        self.chord = False
-        self.pitch = 0.0
-        self.available = available
-        self.last_mode = is_room()
-        self.block_pitch = False
-        self.block_effect = False
-        self.has_wheels = False
+        self.more_down_at = None
+        self.more_press = None
+        self.extras = False         # Bank B drives the ceiling while A8 is held
+
+    def tick(self):
+        """Call a few times a second: turns a long A8 press into the extras hold."""
+        if (self.more_down_at is not None and not self.extras
+                and self.clock() - self.more_down_at >= HOLD_S):
+            self.extras = True
+            self.on_change()
 
     def send(self, event):
-        if not self.available():
-            self.ceiling(event)
-            return
-        mode = self.is_room()
-        if mode != self.last_mode:
-            self.block_pitch = abs(self.pitch) > 0.0625
-            self.block_effect = self.has_wheels
-            self.last_mode = mode
-        if isinstance(event, Wheel):
-            self.has_wheels = True
-        if isinstance(event, Wheel) and event.axis == "pitch":
-            self.pitch = event.value
-            if self.block_pitch:
-                if abs(event.value) <= 0.0625:
-                    self.block_pitch = False
-                else:
-                    return
-        if isinstance(event, Wheel) and event.axis == "modulation":
-            if 48/127 <= event.value <= 79/127:
-                self.block_effect = False
-        if isinstance(event, Joy):
-            if event.direction in ("up", "down") and self.block_pitch:
-                return
-            if event.direction in ("left", "right") and self.block_effect:
-                return
         if isinstance(event, Disconnected):
-            self.room(event)
-            self.ceiling(event)
-            self.pitch = 0.0
-            # Cancel holds, never synthesize releases that can save/recall presets.
-            self.held.clear()
-            self.pending.clear()
             self.owners.clear()
-            self.chord = False
-            self.block_pitch = self.block_effect = False
+            self.more_down_at = self.more_press = None
+            if self.extras:
+                self.extras = False
+                self.on_change()
+            if self.room is not None:
+                self.room(event)
+            self.ceiling(event)
             return
-        if isinstance(event, Pad):
-            key = (event.bank, event.index)
-            chord_keys = {("B", 6), ("B", 7)}
-            if event.pressed:
-                self.held.add(key)
-                if key in chord_keys:
-                    self.pending[key] = event
-                    if self.held == chord_keys and abs(self.pitch) <= 0.0625:
-                        self.chord = True
-                        self.pending.clear()
-                        self.toggle()
-                    return
-                owner = self.room if self.is_room() else self.ceiling
-                self.owners[key] = owner
-                owner(event)
-                return
-            self.held.discard(key)
-            if key in chord_keys and self.chord:
-                if not self.held.intersection(chord_keys):
-                    self.chord = False
-                return
-            if key in self.pending:
-                press = self.pending.pop(key)
-                owner = self.room if self.is_room() else self.ceiling
-                owner(press)
-                owner(event)
-                return
+        if isinstance(event, Wheel):
+            (self.room or self.ceiling)(event)
+            return
+        if not isinstance(event, Pad):
+            self.ceiling(event)
+            return
+        key = (event.bank, event.index)
+        if key == MORE and self.room is not None:
+            self._more(event)
+            return
+        if event.pressed:
+            owner = self.ceiling
+            if event.bank == "B" and self.room is not None and not self.extras:
+                owner = self.room
+            self.owners[key] = owner
+            owner(event)
+        else:
             owner = self.owners.pop(key, None)
-            if owner:
+            if owner is not None:
                 owner(event)
+            elif event.velocity == 0 and event.bank == "B" and self.room is not None and not self.extras:
+                self.room(event)    # program-change pads send no press/release pairs
+
+    def _more(self, event):
+        self.tick()
+        if event.pressed:
+            self.more_down_at = self.clock()
+            self.more_press = event
             return
-        (self.room if self.is_room() else self.ceiling)(event)
+        held = self.extras
+        press, self.more_down_at, self.more_press = self.more_press, None, None
+        if held:
+            self.extras = False
+            self.on_change()
+        elif press is not None:
+            self.ceiling(press)     # a tap: page effects as before
+            self.ceiling(event)

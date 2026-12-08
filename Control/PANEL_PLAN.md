@@ -123,7 +123,8 @@ selected.
 | **B** | 8 | Paging when a page has more knobs or toggles than fit; otherwise the effect's **trigger** (press and hold, with velocity) if it has one; otherwise a third preset slot |
 
 ### Preview, not a live mirror
-The right pane shows a **still frame of the effect**, rendered offline from the real effect library
+(2026-12-08: the still frame was removed to make room for the fixture tiles; the effect line still
+names the armed effect.) The right pane showed a **still frame of the effect**, rendered offline from the real effect library
 by `panel/gen_catalog.py` and stored in `effect_catalog.json`. It shows whatever is running, and
 switches to the *armed* effect between the two taps — so you see what you are about to launch
 before it goes live. Being a still, it costs nothing to draw and never animates.

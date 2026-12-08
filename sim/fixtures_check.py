@@ -30,14 +30,16 @@ class FixtureTests(unittest.TestCase):
         self.widget.show()
         self.app.processEvents()
 
-    def test_laser_controls(self):
-        self.assertIn("Wall laser", [self.widget.selection.itemText(i)
-                      for i in range(self.widget.selection.count())])
-        self.widget.laser_controls["laser_pattern"].setValue(42)
-        self.widget.laser_controls["laser_x"].setValue(85)
+    def test_laser_lights_only_in_party_looks(self):
+        names = [self.widget.selection.itemText(i) for i in range(self.widget.selection.count())]
+        self.assertIn("Wall laser", names)
+        laser = self.widget.config["fixtures"][names.index("Wall laser")]
+        self.widget.look.setCurrentIndex(0)                  # Chill: no laser
         self.advance(1)
-        self.assertEqual(self.widget.frame[204], 42)
-        self.assertEqual(self.widget.frame[212], 85)
+        self.assertEqual(decode(laser, self.widget.frame)[0], 0)
+        self.widget.look.setCurrentIndex(2)                  # Party: laser on
+        self.advance(2)
+        self.assertGreater(decode(laser, self.widget.frame)[0], 0)
         self.widget.grab().save(str(pathlib.Path(__file__).parent/"build"/"laser-controls.png"))
 
     def tearDown(self):
@@ -103,49 +105,17 @@ class FixtureTests(unittest.TestCase):
         self.assertTrue(self.widget.trails)
         self.app.processEvents()
         self.widget.grab().save(str(pathlib.Path(__file__).parent/"build/fixture-map.png"))
-        self.widget.blackout.setChecked(True)
+        self.widget.toggles["blackout"].setChecked(True)
         self.advance(4)
         self.assertEqual(self.widget.frame[0], 0)
         self.assertEqual(self.widget.frame[101], 0)
         self.assertFalse(self.widget.trails)
 
-    def test_kick_step_controls_and_preview(self):
-        self.widget.motion.setCurrentText("Kick step")
-        self.assertTrue(self.widget.step.isVisible())
-        self.assertFalse(self.widget.period.isVisible())
-        self.widget.step.setValue(8)
-        self.assertEqual(self.widget.engine.settings["kick_step"], 0.08)
-        self.advance(1)
-        start = self.widget.frame[105:109]
-        self.advance(1.1)
-        self.assertEqual(self.widget.frame[105:109], start)
-        self.advance(1.5)
-        self.assertNotEqual(self.widget.frame[105:109], start)
-        self.widget.motion.setCurrentText("Sweep")
-        self.assertFalse(self.widget.step.isVisible())
-        self.assertTrue(self.widget.period.isVisible())
-
-    def test_panel_frame_bridge_stale_and_local_override(self):
-        config = default_config()
-        config["fixtures"][0]["address"] = 40
-        frame = bytearray(512)
-        frame[39:43] = bytes([200, 255, 0, 0])
-        payload = json.dumps(dict(config=config, frame=list(frame)))
-        self.widget.receive(payload, now=10)
-        self.advance(10.1)
-        self.assertTrue(self.widget.remote_mode)
-        self.assertEqual(self.widget.frame[39], 200)
-        self.assertFalse(self.widget.scene.isEnabled())
-        self.advance(11.2)
-        self.assertEqual(self.widget.frame[39], 0)
-        self.widget.use_local()
-        self.widget.receive(payload, now=12)
-        self.advance(12.1)
-        self.assertFalse(self.widget.remote_mode)
-        self.assertEqual(self.widget.config["fixtures"][0]["address"], 1)
-        self.assertTrue(self.widget.scene.isEnabled())
-        with self.assertRaises(ValueError):
-            self.widget.receive(json.dumps(dict(config=config, frame=[256]*512)))
+    def test_pars_never_dark_without_music(self):
+        for i in range(4):
+            self.widget.look.setCurrentIndex(i)
+            self.widget.advance("", np.zeros((10, 10, 3), dtype=np.uint8), (0, 0, 1, 1), (366, 366), 20 + i)
+            self.assertGreater(decode(self.widget.config["fixtures"][0], self.widget.frame)[0], 0.3)
 
 
 if __name__ == "__main__":

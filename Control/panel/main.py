@@ -9,6 +9,7 @@ Keyboard fallback when the MPK isn't attached (every control has a key):
   left/right  pick a knob        up/down   adjust it (Shift: ten steps)
   1-8         bank A pads        qwertyui  bank B pads (hold to strobe / save, as on the pads)
   z x         previous/next      c v       brightness boost/dim while held
+  (with --dmx, qwertyui are the room looks, as Bank B is on the MPK)
   Esc         quit
 """
 
@@ -65,7 +66,9 @@ def parse_args():
                     help="optional room lighting (preview never opens DMX hardware)")
     ap.add_argument("--dmx-serial", help="USB serial identity for the Open DMX adapter")
     ap.add_argument("--dmx-config", default=str(pathlib.Path.home() / ".lightceiling" / "dmx.json"),
-                    help="fixture patch and room scenes JSON")
+                    help="fixture patch JSON (edit it on the phone page)")
+    ap.add_argument("--web-port", type=int, default=8080,
+                    help="phone page port with --dmx (0 = off)")
     return ap.parse_args()
 
 
@@ -136,20 +139,17 @@ def main():
     wake.start(250)
 
     room = None
-    from midi_router import ModeRouter
-
-    def toggle_midi_mode():
-        if room is None:
-            return
-        if router.held - {("B", 6), ("B", 7)} or abs(router.pitch) > 0.0625:
-            log("release pads and centre pitch wheel before changing MIDI mode")
-            return
-        room.midi_toggle.setChecked(not room.midi_enabled)
-
-    router = ModeRouter(lambda: room is not None and room.midi_enabled,
-                        toggle_midi_mode, model.apply,
-                        lambda event: room.apply_midi(event) if room is not None else None,
-                        available=lambda: room is not None)
+    if args.dmx != "off":
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+        from dmx.room import Room
+        try:
+            room = Room(args.dmx_config, args.dmx, adapter_serial=args.dmx_serial)
+            log(f"room lighting: {args.dmx}, {len(room.patch()['fixtures'])} fixtures")
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            log(f"DMX disabled: invalid configuration: {exc}")
+            room = None
+    from midi_router import PartyRouter
+    router = PartyRouter(model.apply, room.apply if room is not None else None)
 
     class MidiDelivery(QtCore.QObject):
         event = QtCore.Signal(object)
@@ -172,35 +172,22 @@ def main():
         return True, getattr(midi, "open_name", midi.port_name or "MPK mini 3")
 
     window = PanelWindow(model, link, midi_status)
-    if args.dmx != "off":
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-        from dmx.ui import RoomDialog
-        try:
-            room = RoomDialog(model, link, args.dmx_config, args.dmx, window, adapter_serial=args.dmx_serial)
-        except (ValueError, KeyError, TypeError, OSError) as exc:
-            log(f"DMX disabled: invalid configuration: {exc}")
-        if room is not None:
-            room.hide()
-            def open_room():
-                if not room.midi_enabled:
-                    toggle_midi_mode()
-                else:
-                    room.show()
-            from ui import ModeBar
-            bar = ModeBar(model, room.isVisible)
-            bar.on_click = open_room
-            bar.setFixedHeight(30)
-            window.mode_bar_height = 30
-            window.layout().addWidget(bar)
-            window.room_summary = room.summary
-            window.status.room_page = lambda: room.midi_page.currentText() if room.isVisible() else None
-            room.visibility = lambda: (bar.update(), window.status.update())
-            from PySide6 import QtGui
-            shortcut = QtGui.QShortcut(QtGui.QKeySequence("F9"), window)
-            shortcut.activated.connect(open_room)
-            mode_shortcut = QtGui.QShortcut(QtGui.QKeySequence("F8"), window)
-            mode_shortcut.setContext(QtCore.Qt.ShortcutContext.ApplicationShortcut)
-            mode_shortcut.activated.connect(toggle_midi_mode)
+    web = None
+    if room is not None:
+        router.on_change = lambda: window.bridge.changed.emit("room")
+        window.attach_room(room, router)
+        if hasattr(link, "outbox"):
+            link.on_dmx = room.feed             # the ceiling's kicks drive the room
+        room_timer = QtCore.QTimer(window)
+        room_timer.timeout.connect(lambda: (room.beat(), router.tick()))
+        room_timer.start(100)
+        if args.web_port:
+            from dmx.web import serve
+            try:
+                web = serve(room, args.web_port)
+                log(f"phone page: port {args.web_port}")
+            except OSError as exc:
+                log(f"phone page off: {exc}")
     if args.heartbeat:
         beat = QtCore.QTimer(window)
         beat.timeout.connect(lambda: _touch(args.heartbeat))
@@ -239,8 +226,10 @@ def main():
         stress.set()
     if midi is not None:
         midi.close()
+    if web is not None:
+        web.shutdown()
     if room is not None:
-        room.shutdown()
+        room.close()
     link.close()
     return code
 

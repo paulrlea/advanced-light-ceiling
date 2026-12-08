@@ -1,0 +1,6 @@
+{
+  "name": "RGB PAR (7 ch)",
+  "group": "wash",
+  "channels": ["dimmer", "red", "green", "blue", "fixed:0", "fixed:0", "fixed:0"],
+  "notes": "The room's four PARs: ch5 strobe, ch6 manual colour, ch7 speed all held at 0."
+}

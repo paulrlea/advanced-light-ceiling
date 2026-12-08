@@ -1,23 +1,22 @@
-"""Independent 30 Hz worker. OLA is imported only for explicit live output."""
+"""Independent 30 Hz output worker. OLA is imported only for explicit live output.
+
+The engine is shared with the Room controller; every engine access holds `lock`.
+"""
 import array
-import copy
 import threading
 import time
-from .engine import Engine
 
 
 class Runtime:
-    def __init__(self, config, backend="preview", adapter_serial=None, settings=None):
+    def __init__(self, engine, backend="preview", adapter_serial=None, lock=None):
         if backend not in ("preview", "ola", "open-dmx"):
             raise ValueError("Unknown DMX backend")
-        self.engine = Engine(config)
+        self.engine = engine
         self.backend = backend
         self.adapter_serial = adapter_serial
-        self.lock = threading.RLock()
+        self.lock = lock or threading.RLock()
         self.stop = threading.Event()
         self.connected = backend == "preview"
-        if settings is not None:
-            self.engine.update(settings)
         # Every patched fixture gets output: always send the whole universe.
         self.channel_limit = 512
         self.heartbeat = time.monotonic()
@@ -35,31 +34,11 @@ class Runtime:
     def _disconnect(self):
         with self.lock:
             self.connected = False
-            self.engine.aim(pan=0)
-
-    def feed(self, line):
-        with self.lock:
-            return self.engine.cue.feed(line, time.monotonic())
-
-    def update(self, values):
-        with self.lock:
-            self.engine.update(values)
-
-    def aim(self, **values):
-        with self.lock:
-            self.engine.aim(**values)
-
-    def nudge(self, axis, delta):
-        with self.lock:
-            self.engine.nudge(axis, delta)
 
     def snapshot(self):
         with self.lock:
-            return dict(settings=copy.deepcopy(self.engine.settings), frame=self.frame,
-                        enabled=self.channel_limit > 0 and self._active(time.monotonic()), status=self.status, error=self.error,
-                        fresh=self.engine.cue.fresh(time.monotonic()), frames=self.frames,
-                        spatial=self.engine.cue.par_rgb is not None,
-                        positions=copy.deepcopy(self.engine.positions))
+            return dict(frame=self.frame, enabled=self._active(time.monotonic()),
+                        status=self.status, error=self.error, frames=self.frames)
 
     def beat(self):
         with self.lock:
@@ -68,8 +47,7 @@ class Runtime:
     def _frame(self):
         with self.lock:
             now = time.monotonic()
-            self.frame = self.engine.render(now, dark=not self._active(now),
-                                            channel_limit=self.channel_limit)
+            self.frame = self.engine.render(now, dark=not self._active(now))
             self.frames += 1
             return self.frame
 

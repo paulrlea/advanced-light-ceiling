@@ -1,0 +1,10 @@
+{
+  "name": "Roboscan 518, Mode 3 (9 ch)",
+  "group": "beam",
+  "channels": ["fixed:0", "dimmer", "color_wheel", "gobo", "fixed:0", "pan", "pan_fine", "tilt", "tilt_fine"],
+  "color_wheel": [[0, [1, 1, 1]], [26, [1, 0, 0]], [50, [1, 0.4, 0]], [58, [1, 1, 0]],
+                  [74, [0, 1, 0]], [90, [0, 1, 1]], [114, [0, 0, 1]], [18, [1, 0, 1]]],
+  "pan_range": [0.35, 0.65],
+  "tilt_range": [0.35, 0.65],
+  "notes": "Whole-colour wheel slots from the Martin table; open gobo is 0."
+}

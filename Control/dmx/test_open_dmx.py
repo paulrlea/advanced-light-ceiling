@@ -5,6 +5,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from dmx.open_dmx import OpenDmx, find_adapter
 from dmx.runtime import Runtime
+from dmx.engine import Engine
 from dmx.config import default_config
 
 class OpenDmxTests(unittest.TestCase):
@@ -40,10 +41,9 @@ class OpenDmxTests(unittest.TestCase):
 
     def test_every_fixture_gets_output_and_reconnects(self):
         cfg = default_config()
-        cfg["fixtures"][0]["verified"] = False  # Old saved patch: the flag is dropped, not obeyed.
         with patch("dmx.open_dmx.OpenDmx") as factory:
             adapter = factory.return_value
-            runtime = Runtime(cfg, "open-dmx", "test", settings={"follow": False})
+            runtime = Runtime(Engine(cfg), "open-dmx", "test")
 
             def wait_for(predicate):
                 deadline = time.monotonic() + 3
@@ -61,7 +61,6 @@ class OpenDmxTests(unittest.TestCase):
             try:
                 wait_for(has_output)
                 self.assertTrue(runtime.snapshot()["enabled"])
-                self.assertNotIn("verified", runtime.engine.config["fixtures"][0])
                 # The whole universe goes out, so scanners at 101+ are on the cable too.
                 self.assertTrue(all(len(call.args[0]) == 512 for call in adapter.send.call_args_list))
 
