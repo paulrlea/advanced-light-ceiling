@@ -61,7 +61,8 @@ def prepare_share():
     password_file = BUILD / "operator-password.txt"
     if not password_file.exists():
         password_file.write_text(secrets.token_urlsafe(18) + "\n")
-    shutil.copyfile(password_file, SHARE / "lightceiling-password")
+    # Bytes, not text: text mode on Windows wrote CRLF, and the CR ended up in roof's password.
+    (SHARE / "lightceiling-password").write_bytes(password_file.read_text().strip().encode() + b"\n")
     sources = list((REPO / "Control/panel").glob("*"))
     sources += [REPO / "Control/effect_catalog.json", REPO / "Control/fixtures/mpk_relative_knobs.log", REPO / "Control/deploy/README.md", REPO / "README.md"]
     for pattern in ("*.sh", "*.service", "*.timer", "bin/*.sh"):

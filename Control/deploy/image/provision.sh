@@ -10,7 +10,7 @@ for group in video render input audio dialout tty sudo; do
     getent group "$group" >/dev/null || groupadd --system "$group"
     usermod -aG "$group" roof
 done
-printf 'roof:%s\n' "$(cat /tmp/lightceiling-password)" | chpasswd
+printf 'roof:%s\n' "$(tr -d '\r\n' < /tmp/lightceiling-password)" | chpasswd
 passwd -l root
 mkdir -p /home/roof/LightCeiling
 tar -xzf /tmp/lightceiling-app.tar.gz -C /home/roof/LightCeiling
