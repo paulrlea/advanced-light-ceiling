@@ -43,7 +43,7 @@ if ($Rollback) {
 }
 
 $sha = (git -C $repo rev-parse --short $Ref).Trim()
-$dirty = git -C $repo status --porcelain -- Control
+$dirty = git -C $repo -c core.fileMode=false status --porcelain -- Control
 if ($dirty -and $Ref -eq "HEAD") { Write-Warning "Uncommitted changes under Control/ are NOT sent; commit them first to include them." }
 $version = "$sha $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 $bundle = Join-Path ([IO.Path]::GetTempPath()) "lc-update-$sha.tar.gz"
