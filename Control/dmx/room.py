@@ -34,6 +34,7 @@ class Room:
         self.listeners = []
         self.message = ""
         self.strobe_sync = None     # callable(source, down): links the room strobe to the ceiling
+        self.blackout_sync = None   # the same for blackout
 
     # -- notifications ---------------------------------------------------------------------
     def listen(self, callback):
@@ -61,8 +62,8 @@ class Room:
         from midi_in import Pad, Wheel, Disconnected
         if isinstance(event, Disconnected):
             self.hold("strobe", False)
+            self.hold("blackout", False)
             with self.lock:
-                self.engine.blackout = False
                 self.engine.hit = 0.0
             self._changed()
         elif isinstance(event, Wheel):
@@ -104,10 +105,12 @@ class Room:
         self._changed()
 
     def hold(self, what, down, source="pad"):
-        """Strobe or blackout held. With strobe_sync set (the panel links the room strobe to the
-        ceiling's), a strobe hold goes there instead, and comes back through set_strobe."""
-        if what == "strobe" and self.strobe_sync is not None:
-            self.strobe_sync(source, bool(down))
+        """Strobe or blackout held. When the panel links one to the ceiling (strobe_sync,
+        blackout_sync), the hold goes there instead and comes back through set_strobe or
+        set_blackout, so the ceiling and the room always do it together."""
+        sync = self.strobe_sync if what == "strobe" else self.blackout_sync
+        if sync is not None:
+            sync(source, bool(down))
             return
         with self.lock:
             setattr(self.engine, what, bool(down))
@@ -119,6 +122,11 @@ class Room:
             if bpm:
                 self.engine.strobe_bpm = float(bpm)
             self.engine.strobe = bool(on)
+        self._changed()
+
+    def set_blackout(self, on):
+        with self.lock:
+            self.engine.blackout = bool(on)
         self._changed()
 
     def set_strobe_bpm(self, bpm):

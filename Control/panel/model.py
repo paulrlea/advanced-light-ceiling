@@ -167,6 +167,7 @@ class Model:
         self.armed_effect = None        # (index, armed_at): previewed, waiting for the second tap
         self.strobing = False
         self.strobe_sync = None     # callable(source, on): links the ceiling strobe to the room
+        self.blacked_out = False    # room blackout held: ceiling output at 0, brightness kept
         self.page = "effect"
         self.knob_bank = 0              # which group of 8 knobs, for pages with many settings
         self.effect_page = 0            # bank A page, when there are more effects than pads
@@ -643,7 +644,21 @@ class Model:
             self.knob_bank = min(bank, self.knob_banks() - 1)
             self._emit("page")
 
+    def set_blackout(self, on):
+        """Ceiling dark while a blackout is held, then straight back to its brightness. The
+        brightness setting itself is never changed, so nothing can save a dark ceiling."""
+        if on == self.blacked_out:
+            return
+        self.blacked_out = on
+        brightness = self.setting("brightness", "global")
+        if self.link is not None:
+            self.link.set("brightness", 0 if on or brightness is None else brightness.value)
+        self.message = f"blackout {'on' if on else 'off'}"
+        self._emit("pads")
+
     def _send(self, setting):
+        if self.blacked_out and setting.command == "brightness":
+            return                              # it goes out when the blackout lets go
         if self.link is not None:
             self.link.set(setting.command, setting.value)
 

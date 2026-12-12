@@ -240,7 +240,11 @@ class StrobeSyncTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.model = Model(preset_dir=self.folder.name)
         self.room = Room(pathlib.Path(self.folder.name) / "dmx.json", "preview")
+        from midi_router import BlackoutSync
         self.sync = StrobeSync(self.model, self.room)
+        BlackoutSync(self.model, self.room)
+        self.sent = []
+        self.model.link = type("L", (), {"set": lambda _, k, v: self.sent.append((k, v))})()
 
     def tearDown(self):
         self.room.close()
@@ -267,6 +271,19 @@ class StrobeSyncTests(unittest.TestCase):
         self.assertEqual(self.on(), (True, True))          # phone still holding
         self.room.hold("strobe", False, source="phone")
         self.assertEqual(self.on(), (False, False))
+
+    def test_blackout_darkens_ceiling_and_room_then_restores_brightness(self):
+        level = self.model.setting("brightness", "global").value
+        self.room.apply(Pad("B", 6, True, 100))
+        self.assertTrue(self.room.engine.blackout and self.model.blacked_out)
+        self.assertEqual(self.sent[-1], ("brightness", 0))
+        self.room.hold("blackout", True, source="phone")
+        self.room.apply(Pad("B", 6, False, 0))
+        self.assertTrue(self.room.engine.blackout)          # phone still holding
+        self.room.hold("blackout", False, source="phone")
+        self.assertFalse(self.room.engine.blackout or self.model.blacked_out)
+        self.assertEqual(self.sent[-1], ("brightness", level))
+        self.assertEqual(self.model.setting("brightness", "global").value, level)
 
     def test_unplugging_the_mpk_stops_pad_strobes(self):
         self.room.apply(Pad("B", 5, True, 100))

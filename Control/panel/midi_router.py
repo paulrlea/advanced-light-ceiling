@@ -84,25 +84,48 @@ class PartyRouter:
             self.ceiling(event)
 
 
-class StrobeSync:
-    """One strobe for the whole room: pad A5 (the ceiling's), pad B6 (the room's) and the phone's
-    Strobe button all start the ceiling and the room lights together, at the ceiling's strobe rate
-    (K1), and the strobe stops when the last of them lets go."""
+class HoldSync:
+    """One control for the whole room: any of its sources turns it on for the ceiling and the
+    room lights together, and it stops when the last of them lets go."""
 
-    def __init__(self, model, room):
+    def __init__(self, apply):
         import threading
-        self.model, self.room = model, room
+        self.apply = apply          # callable(on)
         self.holders = set()
         self.lock = threading.Lock()
-        model.strobe_sync = self.set
-        room.strobe_sync = self.set
 
     def set(self, source, down):
         with self.lock:
             was = bool(self.holders)
             (self.holders.add if down else self.holders.discard)(source)
             now = bool(self.holders)
-        if now == was:
-            return
-        self.room.set_strobe(now, self.model.strobe_bpm())
-        self.model.set_strobe(now)
+        if now != was:
+            self.apply(now)
+
+
+class StrobeSync(HoldSync):
+    """Pad A5 (the ceiling's), pad B6 (the room's) and the phone's Strobe all strobe the ceiling
+    and the room lights together, at the ceiling's strobe rate (K1)."""
+
+    def __init__(self, model, room):
+        self.model, self.room = model, room
+        super().__init__(self._apply)
+        model.strobe_sync = self.set
+        room.strobe_sync = self.set
+
+    def _apply(self, on):
+        self.room.set_strobe(on, self.model.strobe_bpm())
+        self.model.set_strobe(on)
+
+
+class BlackoutSync(HoldSync):
+    """Pad B7 and the phone's Blackout darken the ceiling and the room lights together."""
+
+    def __init__(self, model, room):
+        self.model, self.room = model, room
+        super().__init__(self._apply)
+        room.blackout_sync = self.set
+
+    def _apply(self, on):
+        self.room.set_blackout(on)
+        self.model.set_blackout(on)
