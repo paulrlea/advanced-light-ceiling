@@ -120,6 +120,7 @@ class Show {
   bool flashing_ = false;
   int64_t strobeBeat_ = -1;  // beat index of the previous frame, to catch flashes between frames
   float strobeBpm_ = kDefaultStrobeBpm;
+  double strobeOrigin_ = 0;  // render time the current strobe started
 
   void applyColorForEffect();
   void showPalette(uint8_t index);

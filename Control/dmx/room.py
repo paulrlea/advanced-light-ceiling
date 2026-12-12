@@ -33,6 +33,7 @@ class Room:
         self.version = 0
         self.listeners = []
         self.message = ""
+        self.strobe_sync = None     # callable(source, down): links the room strobe to the ceiling
 
     # -- notifications ---------------------------------------------------------------------
     def listen(self, callback):
@@ -59,8 +60,9 @@ class Room:
         """An MPK event routed to the room: Bank B pads, wheels, or a disconnect."""
         from midi_in import Pad, Wheel, Disconnected
         if isinstance(event, Disconnected):
+            self.hold("strobe", False)
             with self.lock:
-                self.engine.strobe = self.engine.blackout = False
+                self.engine.blackout = False
                 self.engine.hit = 0.0
             self._changed()
         elif isinstance(event, Wheel):
@@ -101,10 +103,27 @@ class Room:
             self.engine.chase = bool(on)
         self._changed()
 
-    def hold(self, what, down):
+    def hold(self, what, down, source="pad"):
+        """Strobe or blackout held. With strobe_sync set (the panel links the room strobe to the
+        ceiling's), a strobe hold goes there instead, and comes back through set_strobe."""
+        if what == "strobe" and self.strobe_sync is not None:
+            self.strobe_sync(source, bool(down))
+            return
         with self.lock:
             setattr(self.engine, what, bool(down))
         self._changed()
+
+    def set_strobe(self, on, bpm=None):
+        """Room strobe on or off, at the ceiling's rate (the panel's strobe sync calls this)."""
+        with self.lock:
+            if bpm:
+                self.engine.strobe_bpm = float(bpm)
+            self.engine.strobe = bool(on)
+        self._changed()
+
+    def set_strobe_bpm(self, bpm):
+        with self.lock:
+            self.engine.strobe_bpm = float(bpm)
 
     def set_brightness(self, value):
         with self.lock:

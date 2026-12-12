@@ -185,8 +185,10 @@ void Show::render(double timeS, float dtS, float brightness, uint8_t* bytes) {
     flashing_ = false;
     strobeBeat_ = -1;
   } else {
-    // Phase within the current beat, from absolute time so the rate is frame-rate independent.
-    const double beats = timeS * (strobeBpm_ / 60.0);
+    // Phase counted from the press (so the room's DMX strobe, which also starts at the press, flashes
+    // with it), in absolute time so the rate is frame-rate independent.
+    if (strobeBeat_ < 0) strobeOrigin_ = timeS;
+    const double beats = (timeS - strobeOrigin_) * (strobeBpm_ / 60.0);
     const int64_t beat = static_cast<int64_t>(std::floor(beats));
     const bool inFlash = (beats - std::floor(beats)) < kStrobeDuty;
     const bool newBeat = beat != strobeBeat_;

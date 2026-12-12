@@ -176,6 +176,8 @@ def main():
     if room is not None:
         router.on_change = lambda: window.bridge.changed.emit("room")
         window.attach_room(room, router)
+        from midi_router import StrobeSync
+        StrobeSync(model, room)                 # A5, B6 and the phone strobe everything together
         if hasattr(link, "outbox"):
             link.on_dmx = room.feed             # the ceiling's kicks drive the room
         room_timer = QtCore.QTimer(window)

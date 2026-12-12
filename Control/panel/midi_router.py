@@ -82,3 +82,27 @@ class PartyRouter:
         elif press is not None:
             self.ceiling(press)     # a tap: page effects as before
             self.ceiling(event)
+
+
+class StrobeSync:
+    """One strobe for the whole room: pad A5 (the ceiling's), pad B6 (the room's) and the phone's
+    Strobe button all start the ceiling and the room lights together, at the ceiling's strobe rate
+    (K1), and the strobe stops when the last of them lets go."""
+
+    def __init__(self, model, room):
+        import threading
+        self.model, self.room = model, room
+        self.holders = set()
+        self.lock = threading.Lock()
+        model.strobe_sync = self.set
+        room.strobe_sync = self.set
+
+    def set(self, source, down):
+        with self.lock:
+            was = bool(self.holders)
+            (self.holders.add if down else self.holders.discard)(source)
+            now = bool(self.holders)
+        if now == was:
+            return
+        self.room.set_strobe(now, self.model.strobe_bpm())
+        self.model.set_strobe(now)

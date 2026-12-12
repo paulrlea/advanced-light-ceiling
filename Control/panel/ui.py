@@ -1006,6 +1006,9 @@ class PanelWindow(QtWidgets.QWidget):
             return
         self.room_status.update()
         self.fixtures.update()
+        bpm = self.model.strobe_bpm()
+        if bpm:
+            self.room.set_strobe_bpm(bpm)       # K1 sets the room strobe rate too
         palette = self.model.setting("palette", "global")
         index = int(palette.value) if palette is not None else None
         if index != self._palette_sent and index is not None and index < len(self.model.palettes):

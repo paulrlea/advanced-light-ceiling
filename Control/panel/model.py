@@ -166,6 +166,7 @@ class Model:
         self.effect_index = 0
         self.armed_effect = None        # (index, armed_at): previewed, waiting for the second tap
         self.strobing = False
+        self.strobe_sync = None     # callable(source, on): links the ceiling strobe to the room
         self.page = "effect"
         self.knob_bank = 0              # which group of 8 knobs, for pages with many settings
         self.effect_page = 0            # bank A page, when there are more effects than pads
@@ -394,7 +395,19 @@ class Model:
         return self.exit_since is not None and self.exit_progress() >= 1.0
 
     def _strobe(self, on):
-        """Pad A5 is a hold-to-strobe, live on every page and every effect."""
+        """Pad A5 is a hold-to-strobe, live on every page and every effect. With strobe_sync set
+        (room lighting on), the press goes there, so the ceiling and room strobe as one."""
+        if self.strobe_sync is not None:
+            self.strobe_sync("A5", on)
+            return
+        self.set_strobe(on)
+
+    def strobe_bpm(self):
+        rate = self.setting(RESERVED_KNOB, "global")
+        return rate.value if rate is not None else None
+
+    def set_strobe(self, on):
+        """Ceiling strobe on or off, whoever asked."""
         if on == self.strobing:
             return
         self.strobing = on

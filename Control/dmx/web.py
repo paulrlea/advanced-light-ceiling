@@ -43,7 +43,7 @@ class _Holds:
                 self.until[what] = time.monotonic() + HOLD_S
             else:
                 self.until.pop(what, None)
-        self.room.hold(what, down)
+        self.room.hold(what, down, source="phone")
 
     def _run(self):
         while not self.stop.wait(0.2):
@@ -53,7 +53,7 @@ class _Holds:
                 for w in expired:
                     del self.until[w]
             for w in expired:
-                self.room.hold(w, False)
+                self.room.hold(w, False, source="phone")
 
 
 def _public_state(room):

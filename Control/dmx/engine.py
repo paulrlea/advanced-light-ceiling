@@ -26,7 +26,8 @@ PUMP_S = 0.3            # a kick's lift falls back over this
 WHITE_S = 0.15          # a white hit fades over this
 CROSSFADE_S = 0.5       # switching looks blends levels over this
 MIN_LEVEL = 0.06        # mod wheel at the bottom still glows
-STROBE_HZ = 10
+STROBE_BPM = 128.0      # the ceiling's default strobe rate; the panel keeps it in step with K1
+STROBE_DUTY = 0.15      # lit fraction of each beat, as on the ceiling (Show::kStrobeDuty)
 DEFAULT_PALETTE = ((1.0, 0.2, 0.05), (1.0, 0.0, 0.5), (0.3, 0.0, 1.0), (0.0, 0.6, 1.0))
 
 
@@ -106,6 +107,10 @@ class Engine:
         self.auto_look = "groove"
         self.chase = False
         self.strobe = False
+        self.strobe_bpm = STROBE_BPM
+        self._strobe_since = None   # phase starts at the press, like the ceiling's
+        self._strobe_beat = -1
+        self._strobe_lit = False
         self.blackout = False
         self.brightness = 1.0
         self.hit = 0.0              # pitch wheel: +1 white flash, -1 dip
@@ -178,6 +183,22 @@ class Engine:
             self._auto_since = now
 
     # -- rendering -----------------------------------------------------------------------
+    def _strobe_phase(self, now):
+        """White for STROBE_DUTY of each beat at strobe_bpm, counted from the press. Same rule as
+        the ceiling firmware, so a beat whose flash falls between frames still lights one frame."""
+        if not self.strobe:
+            self._strobe_since, self._strobe_beat, self._strobe_lit = None, -1, False
+            return False
+        if self._strobe_since is None:
+            self._strobe_since = now
+        beats = max(0.0, now - self._strobe_since) * max(1.0, float(self.strobe_bpm)) / 60.0
+        beat = math.floor(beats)
+        in_flash = beats - beat < STROBE_DUTY
+        new_beat = beat != self._strobe_beat
+        self._strobe_lit = (in_flash and not new_beat) if self._strobe_lit else (in_flash or new_beat)
+        self._strobe_beat = beat
+        return self._strobe_lit
+
     def _look_level(self, spec, pump):
         return spec["floor"] + (1 - spec["floor"]) * spec["push"] * pump
 
@@ -206,7 +227,7 @@ class Engine:
         elif self.hit < 0:
             level *= 1 + self.hit
         master = MIN_LEVEL + (1 - MIN_LEVEL) * self.brightness
-        strobe_on = self.strobe and int(now * STROBE_HZ * 2) % 2 == 0
+        strobe_on = self._strobe_phase(now)
 
         frame = bytearray(512)
         fixtures = self.config["fixtures"]

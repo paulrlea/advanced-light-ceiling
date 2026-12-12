@@ -140,6 +140,14 @@ class LookTests(unittest.TestCase):
         frame, t = self.run_for(t + 1, 2, kicks_every=0.5, levels=chill)
         self.assertLess(max(chill) - min(chill), 3)
 
+    def test_strobe_follows_the_ceiling_rate_from_the_press(self):
+        self.e.strobe, self.e.strobe_bpm = True, 120       # a flash every 0.5 s, lit 75 ms
+        lit = [par(self.e.render(5 + k / 100), 1)[0] == 255 for k in range(100)]
+        self.assertTrue(lit[0])                            # flashes on the press itself
+        self.assertFalse(lit[20])
+        self.assertTrue(lit[50])                           # next beat
+        self.assertEqual(sum(1 for a, b in zip([False] + lit, lit) if b and not a), 2)
+
     def test_strobe_flashes_white(self):
         self.e.strobe = True
         frames = [par(self.e.render(1 + k / 60), 1) for k in range(12)]
@@ -223,6 +231,48 @@ class RoomTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlaps"):
             r.save_patch(bad)
         self.assertEqual(r.patch()["fixtures"][-1]["address"], 29)   # unchanged after a refusal
+
+
+class StrobeSyncTests(unittest.TestCase):
+    def setUp(self):
+        from midi_router import StrobeSync
+        from model import Model
+        self.folder = tempfile.TemporaryDirectory()
+        self.model = Model(preset_dir=self.folder.name)
+        self.room = Room(pathlib.Path(self.folder.name) / "dmx.json", "preview")
+        self.sync = StrobeSync(self.model, self.room)
+
+    def tearDown(self):
+        self.room.close()
+        self.folder.cleanup()
+
+    def on(self):
+        return self.model.strobing, self.room.engine.strobe
+
+    def test_ceiling_pad_strobes_the_room_at_k1_rate(self):
+        self.model.apply(Pad("A", 4, True, 100))
+        self.assertEqual(self.on(), (True, True))
+        self.assertEqual(self.room.engine.strobe_bpm, self.model.strobe_bpm())
+        self.model.apply(Pad("A", 4, False, 0))
+        self.assertEqual(self.on(), (False, False))
+
+    def test_room_pad_and_phone_strobe_the_ceiling_until_the_last_lets_go(self):
+        self.room.apply(Pad("B", 5, True, 100))
+        self.assertEqual(self.on(), (True, True))
+        self.model.apply(Pad("A", 4, True, 100))
+        self.room.apply(Pad("B", 5, False, 0))
+        self.assertEqual(self.on(), (True, True))          # A5 still held
+        self.room.hold("strobe", True, source="phone")
+        self.model.apply(Pad("A", 4, False, 0))
+        self.assertEqual(self.on(), (True, True))          # phone still holding
+        self.room.hold("strobe", False, source="phone")
+        self.assertEqual(self.on(), (False, False))
+
+    def test_unplugging_the_mpk_stops_pad_strobes(self):
+        self.room.apply(Pad("B", 5, True, 100))
+        self.room.apply(Disconnected())
+        self.model.apply(Disconnected())
+        self.assertEqual(self.on(), (False, False))
 
 
 class RouterTests(unittest.TestCase):
