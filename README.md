@@ -413,7 +413,7 @@ order was set on 2026-09-16, before any firmware used the numbers; append new ef
 | | **Page 4: diagnostics** | | |
 | 18 | Wiring test | – | Comet runs through LEDs in index order, colored by data output; strip starts green, ends red |
 | | **Added 2026-12-04: beat-synced builds** | | |
-| 23 | Kick stack | Add | Each kick drops a bar from the far end of the strips; it falls and stacks at the near end until the ceiling is full (`bars`), then each kick lifts the top bar away. `hold_kicks` stays full for a while; the stack fades out after 6 s without kicks |
+| 23 | Kick stack | Add | Each kick drops a bar from the far end of the strips; it falls and stacks at the near end until the ceiling is full (`bars`), pulses on each kick for `hold_kicks` kicks (default 4), then each kick drops the bottom bar out of the near end, so it empties from the end it started at; the stack fades out after 6 s without kicks |
 | 24 | Snake | Turbo | A snake winds up one strip and down the next, back and forth across the ceiling, at the `bpm` (kept in time by kicks, which also shove it forward). It grows until the ceiling is full, then its tail clears the same path and the next one starts from the other side. `length_strips` > 0 makes it a fixed-length snake that bounces end to end. Plays in silence |
 
 **Teensy compile check:** the library compiles cleanly for the Teensy 4.1 with all warnings on

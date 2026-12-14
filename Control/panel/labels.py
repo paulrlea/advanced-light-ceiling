@@ -199,7 +199,7 @@ LABELS = {
     # Kick stack
     "bars": "Bars",
     "fall_s": "Fall time",
-    "hold_kicks": "Hold when full",
+    "hold_kicks": "Pulses when full",
     "gap": "Gap",
 
     # Snake
