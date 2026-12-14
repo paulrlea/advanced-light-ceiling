@@ -29,3 +29,23 @@ password once, from the image's `output\LOGIN.txt`, and to accept the Potato's f
 ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519 -N '""'
 type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh roof@lightceiling.local "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 ```
+
+## Teensy firmware over Wi-Fi
+
+The Teensy stays plugged into the Potato. From the PC:
+
+```powershell
+.\Control\deploy\ota\update-teensy.ps1
+```
+
+It compiles Visualizer here, copies the `.hex` to the Potato, which asks the Teensy to enter its
+bootloader through its serial port and flashes it with `teensy_loader_cli`. The ceiling is dark
+for a few seconds; the panel reconnects by itself.
+
+One-time setup (installs `teensy_loader_cli` and bootloader access; asks for roof's password):
+
+```powershell
+ssh -t roof@lightceiling.local "sudo bash ~/LightCeiling/Control/deploy/ota/setup-teensy-upload.sh"
+```
+
+The setup script reaches the Potato through `update-potato.ps1`, so send a panel update first.

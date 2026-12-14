@@ -3,7 +3,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 echo "IMAGE STAGE: install panel dependencies"
 apt-get -o Acquire::PDiffs=false update
-apt-get -o Dpkg::Use-Pty=0 install -y --no-install-recommends python3-venv python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets qt6-qpa-plugins python3-mido python3-rtmidi python3-serial fonts-dejavu-core libegl1 libgl1 libgles2 libxkbcommon0 libfontconfig1 libinput10 openssh-server sudo avahi-daemon
+apt-get -o Dpkg::Use-Pty=0 install -y --no-install-recommends python3-venv python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets qt6-qpa-plugins python3-mido python3-rtmidi python3-serial fonts-dejavu-core libegl1 libgl1 libgles2 libxkbcommon0 libfontconfig1 libinput10 openssh-server sudo avahi-daemon teensy-loader-cli
 echo "IMAGE STAGE: install application and operator account"
 id roof >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --comment "LightCeiling operator" roof
 for group in video render input audio dialout tty sudo; do
