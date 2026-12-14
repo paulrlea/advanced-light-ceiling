@@ -275,6 +275,18 @@ class Simulator(QtWidgets.QMainWindow):
                 self.ceiling.command("save")
                 return "ok save sent to the Teensy"
             return "err the simulator has nothing to save to; the Teensy owns 'save'"
+        if word == "custompalette":
+            parts = rest.split()
+            try:
+                colors = [int(x, 16) for x in parts[1:] if len(x) == 6]
+            except ValueError:
+                colors = []
+            if len(parts) < 3 or len(colors) != len(parts) - 1 or self.engine is None \
+                    or not self.engine.set_custom_palette(parts[0].replace("_", " "), colors):
+                return "err custompalette expects <name> and 2-6 RRGGBB colours"
+            if self.ceiling is not None:
+                self.ceiling.command(f"custompalette {rest}")
+            return f"ok custompalette {parts[0].replace('_', ' ')} {len(colors)}"
         if word == "set":
             name, _, value = rest.partition(" ")
             try:

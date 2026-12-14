@@ -28,8 +28,10 @@
 // with the same replies as sim/control_server.py:
 //   set <range|attack|release|gamma|norm|normtime> <value>    set defaults 0
 //   set fx.<param> <value>   set brightness <0-1>   set strobe <0|1>   set strobe_bpm <40-1000>
-//   set palette <0-24>   set color_mode <0-3>   set color_cycle_s <5-600>
+//   set palette <0-25>   set color_mode <0-3>   set color_cycle_s <5-600>
 //   effect <index|name>   trigger <1|0> [velocity]   list   hello   state   save   ping
+//   custompalette <name> <RRGGBB> x2-6   (palette 25: new colours with no firmware or reboot;
+//                                         name without spaces, _ shows as a space)
 
 #include <LightCeilingEffects.h>
 #include <ADC.h>
@@ -787,6 +789,35 @@ void handleTrigger(const char *rest) {
   Serial.printf("ok trigger %u\n", down >= 0.5f ? 1 : 0);
 }
 
+// custompalette <name> <RRGGBB> ...: replaces palette 25 (lc::kPaletteCustom) at run time.
+void handleCustomPalette(const char *rest) {
+  char name[24] = {0};
+  int n = 0;
+  while (*rest == ' ') ++rest;
+  while (*rest && *rest != ' ' && n < (int)sizeof(name) - 1) {
+    name[n++] = *rest == '_' ? ' ' : *rest;
+    ++rest;
+  }
+  while (*rest && *rest != ' ') ++rest;
+  uint32_t rgb[lc::kMaxCustomStops];
+  uint8_t count = 0;
+  while (*rest) {
+    while (*rest == ' ') ++rest;
+    if (!*rest) break;
+    char *end;
+    const unsigned long v = strtoul(rest, &end, 16);
+    if (end - rest != 6 || count >= lc::kMaxCustomStops) { count = 0; break; }
+    rgb[count++] = v;
+    rest = end;
+  }
+  if (!n || !lc::setCustomPalette(name, rgb, count)) {
+    Serial.println("err custompalette expects <name> and 2-6 RRGGBB colours");
+    return;
+  }
+  show.customPaletteChanged();
+  Serial.printf("ok custompalette %s %u\n", lc::paletteName(lc::kPaletteCustom), count);
+}
+
 void handleLine(char *line) {
   while (*line == ' ' || *line == '\t') line++;
   char word[16] = "";
@@ -850,6 +881,7 @@ void handleLine(char *line) {
     if (n > 0 && n < (int)sizeof(reply) && Serial.availableForWrite() >= n)
       Serial.write((const uint8_t*)reply, n);
   }
+  else if (!strcmp(word, "custompalette")) handleCustomPalette(rest);
   else if (!strcmp(word, "ping")) Serial.println("ok");
   else Serial.printf("err unknown command '%s'\n", word);
 }

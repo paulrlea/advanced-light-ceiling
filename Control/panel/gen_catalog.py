@@ -93,7 +93,7 @@ def main():
                          serpentine=False, outputs=1))
     effects = []
     extras = engine.effect_extras()
-    palettes = [dict(index=k, name=name, family=k >= 10, colors=[srgb_hex(c) for c in colors])
+    palettes = [dict(index=k, name=name, family=10 <= k < 25, colors=[srgb_hex(c) for c in colors])
                 for k, (name, colors) in enumerate(engine.palettes())]
     problems = []
     for index, (name, description) in enumerate(engine.effects()):

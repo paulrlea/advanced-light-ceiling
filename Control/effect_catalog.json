@@ -1,6 +1,6 @@
 {
   "generated_from": "effects/src/lc + README tuning table",
-  "catalog_hash": "131dca20",
+  "catalog_hash": "fd4c3ed3",
   "effects": [
     {
       "index": 0,
@@ -7565,6 +7565,29 @@
         "#ffead1",
         "#fff1dc"
       ]
+    },
+    {
+      "index": 25,
+      "name": "Christmas",
+      "family": false,
+      "colors": [
+        "#c8102e",
+        "#b5332c",
+        "#9f442a",
+        "#845128",
+        "#615c26",
+        "#0b6623",
+        "#7b812a",
+        "#a8972f",
+        "#caaa34",
+        "#e6ba38",
+        "#ffc93c",
+        "#ffd274",
+        "#ffda97",
+        "#ffe2b1",
+        "#ffeac8",
+        "#fff1dc"
+      ]
     }
   ],
   "sound_params": [
@@ -7675,7 +7698,8 @@
         "Violet",
         "Magenta",
         "Pink",
-        "Warm white"
+        "Warm white",
+        "Christmas"
       ]
     },
     {

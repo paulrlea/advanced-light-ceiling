@@ -204,6 +204,16 @@ LC_API int lc_palette_colors(int i, float* out, int capacity) {
   return lc::kPaletteSize;
 }
 
+// The run-time palette (the firmware's `custompalette`): name and 2-6 sRGB 0xRRGGBB stops.
+LC_API int lc_set_custom_palette(const char* name, const unsigned int* rgb, int count) {
+  if (count < 2 || count > lc::kMaxCustomStops) return 0;
+  uint32_t stops[lc::kMaxCustomStops];
+  for (int j = 0; j < count; j++) stops[j] = rgb[j];
+  if (!lc::setCustomPalette(name, stops, static_cast<uint8_t>(count))) return 0;
+  show.customPaletteChanged();
+  return 1;
+}
+
 // Global colour (see lc::Show): palette choice, mode, cycle time.
 LC_API void lc_set_palette(int i) {
   if (i >= 0 && i < lc::paletteCount()) show.setPalette(static_cast<uint8_t>(i));
