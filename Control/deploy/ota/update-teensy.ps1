@@ -56,6 +56,9 @@ Invoke-Checked "copying the firmware" { scp @sshOpts $hex "${target}:/tmp/lc-tee
 Invoke-Checked "copying the flasher" {
     scp @sshOpts (Join-Path $repo "Control/deploy/ota/flash-teensy.sh") "${target}:/tmp/lc-flash-teensy.sh"
 }
+# The flasher writes progress to stderr. With "Stop", Windows PowerShell 5.1 turns that into a
+# fatal error when output is redirected, killing ssh (and the flash) mid-write.
+$ErrorActionPreference = "Continue"
 ssh @sshOpts $target "sed -i 's/\r`$//' /tmp/lc-flash-teensy.sh && bash /tmp/lc-flash-teensy.sh /tmp/lc-teensy.hex; rc=`$?; rm -f /tmp/lc-teensy.hex; exit `$rc"
 $rc = $LASTEXITCODE
 if ($rc -eq 0) { Write-Host "Teensy updated to $sha" -ForegroundColor Green }
