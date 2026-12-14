@@ -31,11 +31,21 @@ function Invoke-Checked([string]$what, [scriptblock]$block) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
 }
 
-$out = Join-Path ([IO.Path]::GetTempPath()) "lc-teensy-build"
-Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
+$cliConfig = @()
+$localConfig = Join-Path $repo "sim\build\firmware-tools\arduino-cli.yaml"
+if (Test-Path $localConfig) { $cliConfig = @("--config-file", $localConfig) }
+
+# Build from a copy without sketch.yaml: its default_port names the Teensy's USB port on this PC,
+# and arduino-cli refuses to compile at all when that port is missing (the Teensy is on the Potato).
+$work = Join-Path ([IO.Path]::GetTempPath()) "lc-teensy-build"
+$sketch = Join-Path $work "Visualizer"
+$out = Join-Path $work "out"
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $sketch | Out-Null
+Get-ChildItem (Join-Path $repo "Visualizer") -File | Where-Object Name -ne "sketch.yaml" | Copy-Item -Destination $sketch
 Invoke-Checked "compiling Visualizer" {
-    & $ArduinoCli compile --fqbn teensy:avr:teensy41 --library (Join-Path $repo "effects") `
-        --output-dir $out (Join-Path $repo "Visualizer")
+    & $ArduinoCli @cliConfig compile --fqbn teensy:avr:teensy41 --library (Join-Path $repo "effects") `
+        --output-dir $out $sketch
 }
 $hex = Join-Path $out "Visualizer.ino.hex"
 if (-not (Test-Path $hex)) { throw "no firmware file at $hex" }
