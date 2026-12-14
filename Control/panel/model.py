@@ -442,9 +442,15 @@ class Model:
     def _key(self, note):
         """A key chooses a palette: black keys multi-colour, white keys a colour family."""
         index = palette_for_note(note)
-        palette = self.setting("palette", "global")
-        if index is None or palette is None:
+        if index is None:
             self.message = "key outside the palette keys (octave buttons back to 0?)"
+            return
+        self.choose_palette(index)
+
+    def choose_palette(self, index):
+        """Set the ceiling's palette, from a key or from the phone (Christmas has no key)."""
+        palette = self.setting("palette", "global")
+        if palette is None:
             return
         palette.value = palette.clamped(index)
         self._send(palette)

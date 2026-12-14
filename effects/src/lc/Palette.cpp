@@ -36,6 +36,10 @@ const Family kFamilies[] = {
 };
 const Stops kWarmWhite = {"Warm white", 3, {0x5C2E00, 0xFFB870, 0xFFF1DC}};
 
+// The run-time palette (kPaletteCustom), Christmas until the panel sends another.
+char customName[24] = "Christmas";
+Stops custom = {customName, 4, {0xC8102E, 0x0B6623, 0xFFC93C, 0xFFF1DC}};
+
 float srgbToLinear(uint8_t v) { return std::pow(v / 255.0f, 2.2f); }
 
 Rgb fromHex(uint32_t rgb) {
@@ -75,6 +79,7 @@ void build() {
     fill(table[kMultiPaletteCount + f], stops, 3);
   }
   fillStops(table[kPaletteWarmWhite], kWarmWhite);
+  fillStops(table[kPaletteCustom], custom);
   built = true;
 }
 
@@ -104,12 +109,27 @@ const char* paletteName(uint8_t index) {
   if (index < kMultiPaletteCount) return kMulti[index].name;
   if (index < kPaletteWarmWhite) return kFamilies[index - kMultiPaletteCount].name;
   if (index == kPaletteWarmWhite) return kWarmWhite.name;
+  if (index == kPaletteCustom) return customName;
   return "";
 }
 
 const Palette& paletteAt(uint8_t index) {
   if (!built) build();
   return table[index < kPaletteCount ? index : 0];
+}
+
+bool setCustomPalette(const char* name, const uint32_t* rgb, uint8_t count) {
+  if (count < 2 || count > kMaxCustomStops) return false;
+  for (uint8_t j = 0; j < count; j++)
+    if (rgb[j] > 0xFFFFFF) return false;
+  if (!built) build();
+  uint8_t n = 0;
+  for (; name && name[n] && n < sizeof(customName) - 1; n++) customName[n] = name[n];
+  customName[n] = 0;
+  custom.count = count;
+  for (uint8_t j = 0; j < count; j++) custom.rgb[j] = rgb[j];
+  fillStops(table[kPaletteCustom], custom);
+  return true;
 }
 
 void blendPalettes(const Palette& a, const Palette& b, float t, Palette& out) {

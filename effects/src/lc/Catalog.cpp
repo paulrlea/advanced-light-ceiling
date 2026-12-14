@@ -55,7 +55,8 @@ uint32_t catalogHash() {
   // Palettes are chosen by index (`set palette N`), so their order is part of the contract.
   const uint8_t palettes = paletteCount();
   hashBytes(h, &palettes, sizeof(palettes));
-  for (uint8_t i = 0; i < palettes; i++) hashText(h, paletteName(i));
+  // The custom palette's name changes at run time; its slot is what the panel relies on.
+  for (uint8_t i = 0; i < palettes; i++) hashText(h, i == kPaletteCustom ? "Custom" : paletteName(i));
   return h;
 }
 

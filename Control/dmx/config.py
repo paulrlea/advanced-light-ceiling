@@ -44,6 +44,11 @@ THEMES = {
 }
 
 
+# Themes the ceiling has as a palette of its own (lc::kPaletteCustom starts as Christmas). When the
+# panel links the room to the ceiling, choosing one sets the ceiling's palette and the room follows.
+CEILING_PALETTES = {"christmas": 25}
+
+
 def theme_colors(name):
     """[(r, g, b) 0-1] for a fixed theme, or None for "ceiling"."""
     stops = THEMES.get(name)

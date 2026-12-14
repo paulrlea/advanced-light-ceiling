@@ -104,6 +104,13 @@ void Show::setPalette(uint8_t index) {
   showPalette(index);
 }
 
+void Show::customPaletteChanged() {
+  if (colorStarted_ && activePalette_ == kPaletteCustom) {
+    fadeFrom_ = blended_;
+    fadeT_ = 0.0f;
+  }
+}
+
 void Show::setTrigger(bool down, float velocity) {
   if (down) {
     pendingPress_ = true;

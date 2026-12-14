@@ -35,6 +35,8 @@ class Room:
         self.message = ""
         self.strobe_sync = None     # callable(source, down): links the room strobe to the ceiling
         self.blackout_sync = None   # the same for blackout
+        self.palette_sync = None    # callable(index): sets the ceiling's palette (panel link)
+        self.palette_index = None   # the ceiling palette the room is following, if known
 
     # -- notifications ---------------------------------------------------------------------
     def listen(self, callback):
@@ -144,9 +146,14 @@ class Room:
         with self.lock:
             self.engine.hit = max(-1.0, min(1.0, float(value)))
 
-    def set_palette(self, colors):
+    def set_palette(self, colors, index=None):
+        """The ceiling's palette colours (and its index, when known), for the "ceiling" theme."""
         with self.lock:
             self.engine.set_palette(colors)
+            changed = index != self.palette_index
+            self.palette_index = index
+        if changed:
+            self._changed()
 
     # -- patch -----------------------------------------------------------------------------
     def patch(self):
@@ -170,10 +177,14 @@ class Room:
 
     def set_theme(self, name):
         """Room colours: "ceiling" (follow the ceiling's palette) or a fixed theme such as
-        "christmas". Saved with the patch, so it survives a restart."""
+        "christmas". Saved with the patch, so it survives a restart. When linked to the ceiling,
+        a theme the ceiling has as a palette sets the ceiling's palette and the room follows it."""
+        if name not in patch.THEMES:
+            raise ValueError(f"Theme must be one of {', '.join(patch.THEMES)}")
+        if self.palette_sync is not None and name in patch.CEILING_PALETTES:
+            self.palette_sync(patch.CEILING_PALETTES[name])
+            name = "ceiling"
         with self.lock:
-            if name not in patch.THEMES:
-                raise ValueError(f"Theme must be one of {', '.join(patch.THEMES)}")
             config = copy.deepcopy(self.engine.config)
             config["theme"] = name
             self.engine.config = patch.save(self.path, config)
@@ -201,8 +212,17 @@ class Room:
                         strobe=e.strobe, blackout=e.blackout, brightness=e.brightness,
                         fixtures=fixtures, backend=self.backend, connected=out["enabled"],
                         status=out["status"], error=out["error"], cues=e.cue.fresh(self.clock()),
-                        pin=e.config["pin"], theme=e.config.get("theme", "ceiling"),
+                        pin=e.config["pin"], theme=self._theme(),
                         themes=list(patch.THEMES), version=self.version)
+
+    def _theme(self):
+        """The theme the phone shows as chosen: a ceiling palette with a theme's name counts."""
+        theme = self.engine.config.get("theme", "ceiling")
+        if theme == "ceiling":
+            for name, index in patch.CEILING_PALETTES.items():
+                if index == self.palette_index:
+                    return name
+        return theme
 
     def pad_states(self):
         """(label, state line, appearance) for the eight Bank B pads, in pad order."""

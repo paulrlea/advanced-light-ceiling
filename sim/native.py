@@ -145,6 +145,8 @@ class Engine:
         lib.lc_palette_colors.argtypes = [i, p(f), i]
         lib.lc_palette_colors.restype = i
         lib.lc_set_palette.argtypes = [i]
+        lib.lc_set_custom_palette.argtypes = [c, p(ctypes.c_uint), i]
+        lib.lc_set_custom_palette.restype = i
         lib.lc_set_color_mode.argtypes = [i]
         lib.lc_set_color_cycle_s.argtypes = [f]
         lib.lc_set_color_cycle_s.restype = f
@@ -261,6 +263,11 @@ class Engine:
             self._lib.lc_palette_colors(k, _ptr(colors, ctypes.c_float), 48)
             out.append((self._lib.lc_palette_name(k).decode(), colors.reshape(16, 3)))
         return out
+
+    def set_custom_palette(self, name, colors):
+        """Replace the run-time palette: name and 2-6 0xRRGGBB ints. Returns True if accepted."""
+        arr = (ctypes.c_uint * len(colors))(*[int(c) for c in colors])
+        return bool(self._lib.lc_set_custom_palette(name.encode(), arr, len(colors)))
 
     def set_palette(self, index):
         """Choose the global palette; recolours whatever is running (lc::Show::setPalette)."""

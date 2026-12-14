@@ -51,6 +51,9 @@ enum PaletteId : uint8_t {
   kPaletteMagenta,
   kPalettePink,
   kPaletteWarmWhite,
+  // Set at run time (`custompalette` over USB), so new colour schemes need no firmware.
+  // Starts as Christmas.
+  kPaletteCustom,
   kPaletteCount
 };
 
@@ -61,7 +64,14 @@ uint8_t paletteCount();
 const char* paletteName(uint8_t index);
 // Out-of-range indices return palette 0.
 const Palette& paletteAt(uint8_t index);
-inline bool paletteIsFamily(uint8_t index) { return index >= kMultiPaletteCount; }
+inline bool paletteIsFamily(uint8_t index) {
+  return index >= kMultiPaletteCount && index != kPaletteCustom;
+}
+
+// The run-time palette: a name (up to 23 characters) and 2-6 sRGB 0xRRGGBB stops, spread end to
+// end like the built-in ones. Returns false (and changes nothing) if the stops are out of range.
+constexpr uint8_t kMaxCustomStops = 6;
+bool setCustomPalette(const char* name, const uint32_t* rgb, uint8_t count);
 
 // out = a blended t of the way from a to b (t 0-1). out may alias a or b.
 void blendPalettes(const Palette& a, const Palette& b, float t, Palette& out);

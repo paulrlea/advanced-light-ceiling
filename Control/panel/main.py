@@ -179,6 +179,10 @@ def main():
         from midi_router import StrobeSync, BlackoutSync
         StrobeSync(model, room)                 # A5, B6 and the phone strobe everything together
         BlackoutSync(model, room)               # B7 and the phone black out everything together
+        room.palette_sync = model.choose_palette  # the phone's Christmas sets the ceiling palette
+        theme = room.patch().get("theme", "ceiling")
+        if theme != "ceiling":
+            room.set_theme(theme)               # a fixed theme the ceiling now has: follow it
         if hasattr(link, "outbox"):
             link.on_dmx = room.feed             # the ceiling's kicks drive the room
         room_timer = QtCore.QTimer(window)

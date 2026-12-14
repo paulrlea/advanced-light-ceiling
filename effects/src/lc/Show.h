@@ -88,6 +88,8 @@ class Show {
   static constexpr float kDefaultCycleS = 30.0f;
 
   void setPalette(uint8_t index);
+  // After setCustomPalette: if the custom palette is showing, fade to its new colours.
+  void customPaletteChanged();
   uint8_t palette() const { return globalPalette_; }
   uint8_t activePalette() const { return activePalette_; }
   void setColorMode(uint8_t mode) { colorMode_ = mode < kColorModeCount ? mode : static_cast<uint8_t>(kColorDefaults); }

@@ -1024,7 +1024,7 @@ class PanelWindow(QtWidgets.QWidget):
             for c in self.model.palettes[index].get("colors", []):
                 q = QtGui.QColor(c)
                 colors.append((q.redF(), q.greenF(), q.blueF()))
-            self.room.set_palette(colors)
+            self.room.set_palette(colors, index)
 
     def _refresh(self):
         """Slow tick: status text, the highlight fading, and the arming and exit countdowns."""

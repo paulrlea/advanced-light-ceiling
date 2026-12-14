@@ -68,6 +68,19 @@ class WebTests(unittest.TestCase):
                       | {(r, g, b)})                                   # a theme colour, saturated
         self.assertEqual(self.call("/api/party", {"action": "theme", "value": "disco"})[0], 400)
 
+    def test_christmas_sets_the_ceiling_palette_when_linked(self):
+        asked = []
+        self.room.palette_sync = asked.append
+        code, state = self.call("/api/party", {"action": "theme", "value": "christmas"})
+        self.assertEqual((code, asked), (200, [25]))                    # the ceiling's Christmas
+        self.assertEqual(self.room.patch()["theme"], "ceiling")         # the room follows it
+        self.room.set_palette([(0.78, 0.06, 0.18), (0.04, 0.4, 0.14)], 25)
+        self.assertEqual(self.call("/api/state")[1]["theme"], "christmas")
+        self.room.set_palette([(0, 0, 1)], 19)                         # ceiling moved on
+        self.assertEqual(self.call("/api/state")[1]["theme"], "ceiling")
+        r, g, b = self.room.engine.render(10)[1:4]
+        self.assertEqual((r, g), (0, 0))                               # PARs mirror it
+
     def test_hold_lets_go_when_the_phone_goes_quiet(self):
         self.call("/api/party", {"action": "blackout", "value": True})
         self.assertTrue(self.room.snapshot()["blackout"])

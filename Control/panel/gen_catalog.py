@@ -44,7 +44,7 @@ GLOBAL_PARAMS = [
     # Colour (lc::Show). The keys set the palette; the knobs are a fallback. `labels` names each
     # step for the screen. The palette's labels are filled in from the library below.
     dict(name="palette", description="Global palette: black keys multi-colour, white keys one colour",
-         min=0, max=24, default=0, step=1, unit=""),
+         min=0, max=25, default=0, step=1, unit=""),
     dict(name="color_mode", description="On effect change: effect defaults, hold, random or cycle",
          min=0, max=3, default=0, step=1, unit="", labels=["defaults", "hold", "random", "cycle"]),
     dict(name="color_cycle_s", description="Cycle mode: seconds per palette",
@@ -93,7 +93,7 @@ def main():
                          serpentine=False, outputs=1))
     effects = []
     extras = engine.effect_extras()
-    palettes = [dict(index=k, name=name, family=k >= 10, colors=[srgb_hex(c) for c in colors])
+    palettes = [dict(index=k, name=name, family=10 <= k < 25, colors=[srgb_hex(c) for c in colors])
                 for k, (name, colors) in enumerate(engine.palettes())]
     problems = []
     for index, (name, description) in enumerate(engine.effects()):
@@ -127,8 +127,9 @@ def main():
         effects=effects,
         palettes=palettes,
         sound_params=SOUND_PARAMS,
-        global_params=[dict(p, labels=[pal["name"] for pal in palettes]) if p["name"] == "palette" else p
-                       for p in GLOBAL_PARAMS],
+        # The palette knob reaches every palette, including the ones no key chooses (Christmas).
+        global_params=[dict(p, max=len(palettes) - 1, labels=[pal["name"] for pal in palettes])
+                       if p["name"] == "palette" else p for p in GLOBAL_PARAMS],
     )
     out = ROOT / "Control" / "effect_catalog.json"
     out.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
