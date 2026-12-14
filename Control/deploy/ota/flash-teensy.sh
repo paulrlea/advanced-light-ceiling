@@ -39,7 +39,18 @@ fi
 
 say "writing $(basename "$HEX")"
 # -w waits for the bootloader (up to the timeout below); -v prints progress.
-timeout 60 teensy_loader_cli --mcu=TEENSY41 -w -v "$HEX"
+# A write can fail ("error writing to Teensy"; seen on the first flash after setup). The Teensy
+# then stays in its bootloader with the ceiling dark, so try again rather than leave it there.
+written=""
+for attempt in 1 2 3; do
+    if timeout 60 teensy_loader_cli --mcu=TEENSY41 -w -v "$HEX"; then written=1; break; fi
+    say "write attempt $attempt failed; retrying in 2 s"
+    sleep 2
+done
+if [ -z "$written" ]; then
+    say "could not write the firmware: the Teensy is waiting in its bootloader (ceiling dark). Run update-teensy.ps1 again."
+    exit 1
+fi
 
 say "waiting for the Teensy to come back"
 for _ in $(seq 1 30); do
