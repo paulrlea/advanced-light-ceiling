@@ -8,7 +8,7 @@ import colorsys
 import math
 
 from . import profiles
-from .config import validate
+from .config import validate, theme_colors as patch_theme_colors
 
 LOOKS = ("chill", "groove", "party", "hype")
 LOOK_NAMES = {"chill": "Chill", "groove": "Groove", "party": "Party", "hype": "Hype"}
@@ -231,6 +231,7 @@ class Engine:
 
         frame = bytearray(512)
         fixtures = self.config["fixtures"]
+        palette = patch_theme_colors(self.config.get("theme")) or self.palette
         wash = [i for i, f in enumerate(fixtures) if f["group"] == "wash"]
         self.outputs = [((0.0, 0.0, 0.0), 0.0)] * len(fixtures)
         beam_index = 0
@@ -242,13 +243,13 @@ class Engine:
             if self.chase:
                 rgb = colorsys.hsv_to_rgb(((slot + kicks) % count) / count if count > 1 else (kicks % 6) / 6, 1, 1)
             elif spec["colour"] == "drift":
-                rgb = palette_at(self.palette, now / 40)
+                rgb = palette_at(palette, now / 40)
             elif spec["colour"] == "spread":
-                rgb = palette_at(self.palette, slot / count + now / 60)
+                rgb = palette_at(palette, slot / count + now / 60)
             elif spec["colour"] == "bar":
-                rgb = palette_at(self.palette, slot / count + (kicks // 4) * 0.25)
+                rgb = palette_at(palette, slot / count + (kicks // 4) * 0.25)
             else:
-                rgb = palette_at(self.palette, slot / count + kicks * 0.25)
+                rgb = palette_at(palette, slot / count + kicks * 0.25)
             rgb = saturate(rgb)
             if white:
                 rgb = tuple(c + (1 - c) * white for c in rgb)

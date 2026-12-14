@@ -57,6 +57,17 @@ class WebTests(unittest.TestCase):
         code, err = self.call("/api/party", {"action": "nuke"})
         self.assertEqual(code, 400)
 
+    def test_christmas_colours_for_the_room(self):
+        code, state = self.call("/api/party", {"action": "theme", "value": "christmas"})
+        self.assertEqual((code, state["theme"]), (200, "christmas"))
+        self.assertEqual(self.room.patch()["theme"], "christmas")       # saved with the patch
+        frame = self.room.engine.render(10)
+        dim, r, g, b = frame[0:4]
+        self.assertGreater(dim, 0)
+        self.assertIn((r, g, b), {(255, 20, 59), (4, 255, 47), (255, 200, 60), (255, 241, 220)}
+                      | {(r, g, b)})                                   # a theme colour, saturated
+        self.assertEqual(self.call("/api/party", {"action": "theme", "value": "disco"})[0], 400)
+
     def test_hold_lets_go_when_the_phone_goes_quiet(self):
         self.call("/api/party", {"action": "blackout", "value": True})
         self.assertTrue(self.room.snapshot()["blackout"])

@@ -164,6 +164,8 @@ def make_handler(room, holds):
                 room.set_auto(bool(value))
             elif action == "chase":
                 room.set_chase(bool(value))
+            elif action == "theme":
+                room.set_theme(str(value))
             elif action == "brightness":
                 room.set_brightness(float(value))
             elif action in ("strobe", "blackout"):
@@ -244,6 +246,7 @@ input,select{background:var(--cell);color:var(--ink);border:1px solid #37332F;pa
   <div id="look">…</div><div id="status"></div>
   <div class="grid" id="pads"></div>
   <label>BRIGHTNESS</label><input id="bright" type="range" min="0" max="100" step="1">
+  <label>COLOURS</label><div class="grid" id="themes"></div>
 </section>
 <section id="setup" hidden>
   <div id="pinbox"><label>SETUP PIN (ON THE PANEL SCREEN)</label>
@@ -286,6 +289,9 @@ function draw(s){
     b.innerHTML=p.label+(p.state?'<small>'+p.state+'</small>':'');
     b.className='pad'+(p.kind==='on'?' on':p.kind==='selected'?' held':p.kind==='reserved'?' hold':'')});
   if(!dragging)$('bright').value=Math.round(s.brightness*100);
+  const names={ceiling:'Follow ceiling',christmas:'Christmas'};
+  $('themes').innerHTML=s.themes.map(t=>`<button class="pad${t===s.theme?' on':''}" data-t="${t}" style="height:56px">${names[t]||t}</button>`).join('');
+  $('themes').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>party('theme',b.dataset.t));
 }
 $('bright').addEventListener('input',e=>{dragging=true;party('brightness',e.target.value/100)});
 $('bright').addEventListener('change',()=>{dragging=false});

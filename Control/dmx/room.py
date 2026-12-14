@@ -168,6 +168,17 @@ class Room:
         self._changed()
         return config
 
+    def set_theme(self, name):
+        """Room colours: "ceiling" (follow the ceiling's palette) or a fixed theme such as
+        "christmas". Saved with the patch, so it survives a restart."""
+        with self.lock:
+            if name not in patch.THEMES:
+                raise ValueError(f"Theme must be one of {', '.join(patch.THEMES)}")
+            config = copy.deepcopy(self.engine.config)
+            config["theme"] = name
+            self.engine.config = patch.save(self.path, config)
+        self._changed()
+
     def identify(self, index):
         with self.lock:
             if not 0 <= index < len(self.engine.config["fixtures"]):
@@ -190,7 +201,8 @@ class Room:
                         strobe=e.strobe, blackout=e.blackout, brightness=e.brightness,
                         fixtures=fixtures, backend=self.backend, connected=out["enabled"],
                         status=out["status"], error=out["error"], cues=e.cue.fresh(self.clock()),
-                        pin=e.config["pin"], version=self.version)
+                        pin=e.config["pin"], theme=e.config.get("theme", "ceiling"),
+                        themes=list(patch.THEMES), version=self.version)
 
     def pad_states(self):
         """(label, state line, appearance) for the eight Bank B pads, in pad order."""

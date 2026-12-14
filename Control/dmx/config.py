@@ -36,6 +36,22 @@ def new_fixture(profile, name, address, **extra):
     return f
 
 
+# Room colour themes: "ceiling" follows the ceiling's palette; the others are fixed sets the
+# PARs and scanners use instead (sRGB hex, as a colour picker shows them).
+THEMES = {
+    "ceiling": None,
+    "christmas": ("C8102E", "0B6623", "FFC93C", "FFF1DC"),   # red, green, gold, warm white
+}
+
+
+def theme_colors(name):
+    """[(r, g, b) 0-1] for a fixed theme, or None for "ceiling"."""
+    stops = THEMES.get(name)
+    if not stops:
+        return None
+    return [tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)) for h in stops]
+
+
 def default_config():
     fixtures = [new_fixture("par7", f"PAR {i + 1}", address) for i, address in enumerate((1, 8, 15, 22))]
     fixtures += [new_fixture("roboscan518", name, address)
@@ -107,6 +123,9 @@ def validate(config):
     config = migrate(config)
     integer(config.get("universe"), 0, 32767, "Universe")
     integer(config.get("hz"), 10, 44, "Refresh rate")
+    config.setdefault("theme", "ceiling")
+    if config["theme"] not in THEMES:
+        raise ValueError(f"Theme must be one of {', '.join(THEMES)}")
     pin = config.get("pin")
     if not (isinstance(pin, str) and len(pin) == 4 and pin.isdigit()):
         raise ValueError("Setup PIN must be 4 digits")

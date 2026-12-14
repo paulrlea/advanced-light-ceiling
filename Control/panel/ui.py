@@ -446,7 +446,9 @@ class RoomStatus(Section):
         foot = s(76)
         look_h = max(s(40), self.height() - y - foot)
         holds = [label for on, label in ((snap["blackout"], "BLACKOUT"), (snap["strobe"], "STROBE"),
-                                         (snap["chase"], "RAINBOW"), (snap["auto"], "AUTO")) if on]
+                                         (snap["chase"], "RAINBOW"), (snap["auto"], "AUTO"),
+                                         (snap.get("theme", "ceiling") != "ceiling",
+                                          snap.get("theme", "").upper())) if on]
         badge_font = font(11, 800, 0.1)
         bx = x0 + w
         for label in holds:
