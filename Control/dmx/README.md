@@ -28,6 +28,9 @@ B1-B4 behave like radio buttons. Picking one turns Auto off.
 | Pitch up | Momentary white flash, as hard as you push. |
 | Pitch down | Momentary dip. Springs back. |
 
+On Bank A, on every page: **A5** strobes and **A6** blacks out the ceiling and the room together
+(hold). B6/B7 and the phone's buttons do the same; it ends when the last one lets go.
+
 **Hold A8 for a second** to borrow Bank B for the ceiling (toggles, presets, knob page, trigger).
 Let go and Bank B is the room again. A quick tap on A8 still pages effects.
 

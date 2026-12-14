@@ -119,11 +119,12 @@ class StrobeSync(HoldSync):
 
 
 class BlackoutSync(HoldSync):
-    """Pad B7 and the phone's Blackout darken the ceiling and the room lights together."""
+    """Pads A6 and B7 and the phone's Blackout darken the ceiling and the room lights together."""
 
     def __init__(self, model, room):
         self.model, self.room = model, room
         super().__init__(self._apply)
+        model.blackout_sync = self.set
         room.blackout_sync = self.set
 
     def _apply(self, on):

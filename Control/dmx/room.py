@@ -134,9 +134,11 @@ class Room:
             self.engine.strobe_bpm = float(bpm)
 
     def set_brightness(self, value):
+        # No change notice: a wheel sweep sends ~100 of these a second, and the screen's room pane
+        # repaints on its own 10 Hz tick. Notifying here made every wheel step relayout the panel,
+        # which on the Potato backed up the event queue until the controls froze.
         with self.lock:
             self.engine.brightness = max(0.0, min(1.0, float(value)))
-        self._changed()
 
     def set_hit(self, value):
         with self.lock:

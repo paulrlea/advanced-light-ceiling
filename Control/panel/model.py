@@ -33,9 +33,11 @@ EXIT_CHORD = (("B", 4), ("B", 5))
 EXIT_HOLD_S = 2.0
 RESTART_MARGIN_S = 2.0              # uptime difference that counts as 'one of us just restarted'
 
-# Bank A: pad 5 is the hold-to-strobe, pad 8 pages, so effects take the other six.
+# Bank A: pad 5 is the hold-to-strobe and pad 6 the hold-to-blackout (both live on every page),
+# pad 8 pages, so effects take the other five.
 STROBE_PAD = 4
-EFFECT_PADS = (0, 1, 2, 3, 5, 6)
+BLACKOUT_PAD = 5
+EFFECT_PADS = (0, 1, 2, 3, 6)
 RESERVED_KNOB = "strobe_bpm"        # K1 on every page, so a strobe is always one move away
 KNOBS_PER_PAGE = 7                  # K2-K8; K1 is reserved
 ARM_S = 5.0                         # tap a pad to preview, tap again within this to switch
@@ -167,7 +169,8 @@ class Model:
         self.armed_effect = None        # (index, armed_at): previewed, waiting for the second tap
         self.strobing = False
         self.strobe_sync = None     # callable(source, on): links the ceiling strobe to the room
-        self.blacked_out = False    # room blackout held: ceiling output at 0, brightness kept
+        self.blacked_out = False    # blackout held: ceiling output at 0, brightness kept
+        self.blackout_sync = None   # callable(source, on): links the ceiling blackout to the room
         self.page = "effect"
         self.knob_bank = 0              # which group of 8 knobs, for pages with many settings
         self.effect_page = 0            # bank A page, when there are more effects than pads
@@ -241,8 +244,8 @@ class Model:
 
     # -- what each pad means right now ---------------------------------------------
     def effect_pads(self):
-        """Bank A: (effect or None) per pad. Pad 5 is the strobe and pad 8 pages, so the effects
-        sit on the other six."""
+        """Bank A: (effect or None) per pad. Pad 5 strobes, pad 6 blacks out and pad 8 pages, so
+        the effects sit on the other five."""
         start = self.effect_page * len(EFFECT_PADS)
         page = self.effects[start:start + len(EFFECT_PADS)]
         pads = [None] * 8
@@ -306,6 +309,7 @@ class Model:
     def apply(self, event):
         if isinstance(event, Disconnected):
             self._strobe(False)
+            self._blackout(False)
             self._trigger(False)
             self.pads_down.clear()
             self._pad_down_at.clear()
@@ -358,6 +362,8 @@ class Model:
                 return
             if event.bank == "A" and event.index == STROBE_PAD:
                 self._strobe(True)
+            elif event.bank == "A" and event.index == BLACKOUT_PAD:
+                self._blackout(True)
             elif trigger_pad:
                 self._trigger(True, event.velocity)
             self._emit("pads")
@@ -373,6 +379,10 @@ class Model:
             return
         if event.bank == "A" and event.index == STROBE_PAD:
             self._strobe(False)
+            self._emit("pads")
+            return
+        if event.bank == "A" and event.index == BLACKOUT_PAD:
+            self._blackout(False)
             self._emit("pads")
             return
         if trigger_pad:
@@ -643,6 +653,14 @@ class Model:
             self.toggle_page = 0
             self.knob_bank = min(bank, self.knob_banks() - 1)
             self._emit("page")
+
+    def _blackout(self, on):
+        """Pad A6 is a hold-to-blackout on every page. With blackout_sync set (room lighting on),
+        the room lights go dark with the ceiling."""
+        if self.blackout_sync is not None:
+            self.blackout_sync("A6", on)
+        else:
+            self.set_blackout(on)
 
     def set_blackout(self, on):
         """Ceiling dark while a blackout is held, then straight back to its brightness. The

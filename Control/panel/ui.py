@@ -658,7 +658,7 @@ class MessageLane(Section):
         remaining = m.arm_remaining()
         fresh = m.message and time.monotonic() - getattr(m, "message_at", 0) < MESSAGE_S
         if remaining is None and not fresh:
-            dormant = ("STROBE: K1 + PAD A5, ANY PAGE · EXIT: HOLD PADS B5+B6"
+            dormant = ("ANY PAGE: A5 STROBE (RATE K1) · A6 BLACKOUT · EXIT: HOLD B5+B6"
                        if self.controller_present() else
                        "NO CONTROLLER · KEYS: ←→ PICK KNOB, ↑↓ ADJUST, 1-8 BANK A, QWERTYUI BANK B")
             text_fit(p, QtCore.QRectF(pad, 0, self.width() - 2 * pad, h), dormant,
@@ -933,6 +933,8 @@ class PanelWindow(QtWidgets.QWidget):
                 rate = m.setting(model_mod.RESERVED_KNOB, "global")
                 bpm = int(rate.value) if rate else 0
                 return "Strobe", f"HOLD · {bpm}", "reserved"   # BPM is on K1; the pad is narrow
+            if slot == model_mod.BLACKOUT_PAD:
+                return "Blackout", "HOLD", "selected" if m.blacked_out else "reserved"
             if slot == model_mod.NEXT_PAGE_PAD:
                 page = f"{m.effect_page + 1}/{max(1, m.effect_pages())}"
                 if self.room is not None:
@@ -982,7 +984,10 @@ class PanelWindow(QtWidgets.QWidget):
         if topic in ("effect", "preview", "presets"):
             self._dirty.add(self.effect_line)
         if topic == "room":
-            self._refit()
+            labels = tuple(self._pad_label("B", slot)[0] for slot in range(8))
+            if labels != getattr(self, "_room_labels", None):
+                self._room_labels = labels      # pad text changed (extras on/off): resize type
+                self._refit()
             self._dirty.update((self.bank_a, self.bank_b, self.caption_b, self.room_status))
         if topic in ("page", "presets"):
             self._dirty.update((self.caption_b, self.status))

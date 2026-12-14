@@ -233,6 +233,19 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(r.patch()["fixtures"][-1]["address"], 29)   # unchanged after a refusal
 
 
+class WheelFloodTests(unittest.TestCase):
+    def test_mod_wheel_does_not_wake_the_screen_per_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            room = Room(pathlib.Path(folder) / "dmx.json", "preview")
+            calls = []
+            room.listen(lambda: calls.append(1))
+            for i in range(128):
+                room.apply(Wheel("modulation", i / 127))
+            self.assertEqual(calls, [])                   # the panel polls brightness at 10 Hz
+            self.assertAlmostEqual(room.snapshot()["brightness"], 1.0)
+            room.close()
+
+
 class StrobeSyncTests(unittest.TestCase):
     def setUp(self):
         from midi_router import StrobeSync
@@ -284,6 +297,14 @@ class StrobeSyncTests(unittest.TestCase):
         self.assertFalse(self.room.engine.blackout or self.model.blacked_out)
         self.assertEqual(self.sent[-1], ("brightness", level))
         self.assertEqual(self.model.setting("brightness", "global").value, level)
+
+    def test_a6_blacks_out_everything_on_any_page(self):
+        self.model.apply(Pad("A", 5, True, 100))
+        self.assertTrue(self.room.engine.blackout and self.model.blacked_out)
+        self.assertEqual(self.sent[-1], ("brightness", 0))
+        self.model.apply(Pad("A", 5, False, 0))
+        self.assertFalse(self.room.engine.blackout or self.model.blacked_out)
+        self.assertNotIn(5, [i for i, e in enumerate(self.model.effect_pads()) if e is not None])
 
     def test_unplugging_the_mpk_stops_pad_strobes(self):
         self.room.apply(Pad("B", 5, True, 100))
